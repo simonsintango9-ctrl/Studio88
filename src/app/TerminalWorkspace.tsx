@@ -1,0 +1,354 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FlaskConical, Radio } from 'lucide-react';
+import { HistoricalBacktestView } from '../components/backtest/HistoricalBacktestView';
+import { DigitFrequencyChart } from '../components/charts/DigitFrequencyChart';
+import { UncertaintyNotice } from '../components/common/UncertaintyNotice';
+import { AdvancedAnalysisModule } from '../components/dashboard/AdvancedAnalysisModule';
+import { LivePriceHero } from '../components/dashboard/LivePriceHero';
+import { MarketSelectorModal } from '../components/dashboard/MarketSelectorModal';
+import { SignalCommandDeck } from '../components/dashboard/SignalCommandDeck';
+import { SettingsView } from '../components/diagnostics/SettingsView';
+import { SystemDiagnosticsView } from '../components/diagnostics/SystemDiagnosticsView';
+import { TopBar, type ActiveNavView } from '../components/layout/TopBar';
+import { MultiMarketScanner } from '../components/scanner/MultiMarketScanner';
+import {
+  computeAutoPatternSummary,
+  evaluateDashboardStrategy,
+  type DashboardStrategyId,
+} from '../engines/strategyDashboardEngine';
+import { useQuantAnalysis } from '../hooks/useQuantAnalysis';
+import { useMarketStore } from '../stores/useMarketStore';
+import { usePredictionStore } from '../stores/usePredictionStore';
+import { useScannerStore } from '../stores/useScannerStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
+
+export function TerminalWorkspace() {
+  const [activeView, setActiveView] = useState<ActiveNavView>('terminal');
+  const [marketModalOpen, setMarketModalOpen] = useState(false);
+
+  const feedMode = useMarketStore((s) => s.feedMode);
+  const diagnostics = useMarketStore((s) => s.diagnostics);
+  const liveSymbols = useMarketStore((s) => s.liveSymbols);
+  const simSymbols = useMarketStore((s) => s.simSymbols);
+  const subscriptions = useMarketStore((s) => s.subscriptions);
+
+  const initializeLiveConnection = useMarketStore((s) => s.initializeLiveConnection);
+  const disconnectLiveConnection = useMarketStore((s) => s.disconnectLiveConnection);
+  const setFeedMode = useMarketStore((s) => s.setFeedMode);
+  const selectMarket = useMarketStore((s) => s.selectMarket);
+  const refreshActiveSymbols = useMarketStore((s) => s.refreshActiveSymbols);
+
+  const sampleWindow = useSettingsStore((s) => s.sampleWindow);
+  const setSampleWindow = useSettingsStore((s) => s.setSampleWindow);
+  const maxBufferSize = useSettingsStore((s) => s.maxBufferSize);
+  const signalMode = useSettingsStore((s) => s.signalMode);
+  const setSignalMode = useSettingsStore((s) => s.setSignalMode);
+  const targetDigit = useSettingsStore((s) => s.targetDigit);
+  const setTargetDigit = useSettingsStore((s) => s.setTargetDigit);
+  const thresholds = useSettingsStore((s) => s.thresholds);
+  const updateThresholds = useSettingsStore((s) => s.updateThresholds);
+  const scannerAutoEnabled = useSettingsStore((s) => s.scannerAutoEnabled);
+
+  const tickCountdown = useScannerStore((s) => s.tickCountdown);
+
+  const [activeStrategy, setActiveStrategy] =
+    useState<DashboardStrategyId>('MATCHES');
+
+  const {
+    selectedSymbol,
+    activeMarketMeta,
+    ticks,
+    validDigits,
+    latestTick,
+    dataQualityRatio,
+    precisionWarnings,
+    isStale,
+    frequency,
+    markov,
+    patterns,
+    stats,
+    signal,
+    prediction,
+  } = useQuantAnalysis();
+
+  const autoPatterns = useMemo(
+    () => computeAutoPatternSummary(ticks, frequency, patterns, prediction),
+    [ticks, frequency, patterns, prediction],
+  );
+
+  const strategyResult = useMemo(
+    () =>
+      evaluateDashboardStrategy({
+        strategy: activeStrategy,
+        targetDigit,
+        ticks,
+        digits: validDigits,
+        frequency,
+        patterns,
+        signal,
+        prediction,
+        minSampleSize: thresholds.minSampleSize,
+        isStale,
+      }),
+    [
+      activeStrategy,
+      targetDigit,
+      ticks,
+      validDigits,
+      frequency,
+      patterns,
+      signal,
+      prediction,
+      thresholds.minSampleSize,
+      isStale,
+    ],
+  );
+
+  const latestContextRef = useRef({ latestTick, prediction, feedMode });
+  latestContextRef.current = { latestTick, prediction, feedMode };
+
+  const latestTickId = latestTick?.id;
+
+  // Settle pending predictions and optionally record next-tick prediction on every new tick
+  useEffect(() => {
+    const ctx = latestContextRef.current;
+    if (!ctx.latestTick || !latestTickId) return;
+    usePredictionStore
+      .getState()
+      .onTickReceived(ctx.latestTick, ctx.prediction, ctx.feedMode);
+  }, [latestTickId]);
+
+  // Establish initial live WebSocket connection once on mount
+  useEffect(() => {
+    initializeLiveConnection();
+    return () => {
+      disconnectLiveConnection();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Scanner 1s countdown loop (does not delay tick processing)
+  useEffect(() => {
+    if (!scannerAutoEnabled) return;
+    const id = setInterval(() => {
+      tickCountdown();
+    }, 1000);
+    return () => clearInterval(id);
+  }, [scannerAutoEnabled, tickCountdown]);
+
+  const handleToggleConnection = () => {
+    if (feedMode !== 'LIVE') return;
+    if (
+      diagnostics.status === 'CONNECTED' ||
+      diagnostics.status === 'CONNECTING' ||
+      diagnostics.status === 'RECONNECTING'
+    ) {
+      disconnectLiveConnection();
+    } else {
+      initializeLiveConnection();
+    }
+  };
+
+  const handleSelectStrategy = (strategy: DashboardStrategyId) => {
+    setActiveStrategy(strategy);
+    if (strategy === 'MATCHES') setSignalMode('MATCHES');
+    else if (strategy === 'DIFFERS') setSignalMode('DIFFERS');
+  };
+
+  const handleGenerateCommandSignal = () => {
+    if (latestTick && prediction.topCandidate) {
+      usePredictionStore
+        .getState()
+        .recordPrediction(prediction, latestTick, feedMode);
+    }
+  };
+
+  const activeSubscription = subscriptions.find((s) => s.symbol === selectedSymbol);
+  const catalog = feedMode === 'LIVE' ? liveSymbols : simSymbols;
+
+  return (
+    <div className="min-h-screen bg-[#060911] text-slate-100 flex flex-col">
+      <TopBar
+        activeView={activeView}
+        onSelectView={setActiveView}
+        connectionStatus={diagnostics.status}
+        feedMode={feedMode}
+        onToggleConnection={handleToggleConnection}
+      />
+
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-6">
+        {/* Workspace Feed Mode Bar (below header per Top Bar Contract) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
+          <div className="flex items-center gap-3">
+            <div className="inline-flex p-1 rounded-lg bg-[#0D1322] border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setFeedMode('LIVE')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  feedMode === 'LIVE'
+                    ? 'bg-cyan-500/20 text-cyan-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5" />
+                Live Public Market Data
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedMode('SIMULATION')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  feedMode === 'SIMULATION'
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <FlaskConical className="w-3.5 h-3.5" />
+                Simulation Mode
+              </button>
+            </div>
+
+            <span className="text-xs text-slate-400 hidden md:inline font-mono">
+              {feedMode === 'LIVE'
+                ? `${diagnostics.adapter} · ${diagnostics.endpointUrl}`
+                : 'Isolated synthetic generator (not real Deriv ticks)'}
+            </span>
+          </div>
+
+          <UncertaintyNotice compact />
+        </div>
+
+        {/* Explicit Simulation Banner */}
+        {feedMode === 'SIMULATION' && (
+          <div
+            role="status"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-200"
+          >
+            <div>
+              <strong className="font-semibold">SIMULATION MODE ACTIVE:</strong>{' '}
+              Displaying synthetic test ticks generated locally. Switch to Live Public Market Data for real Deriv streams.
+            </div>
+            <button
+              type="button"
+              onClick={() => setFeedMode('LIVE')}
+              className="px-3 py-1 rounded bg-amber-400 text-slate-950 font-semibold hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+            >
+              Switch to Live Feed
+            </button>
+          </div>
+        )}
+
+        {/* Active View Content */}
+        {activeView === 'terminal' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left 5 Columns: Photo-Styled Signal Command Deck */}
+              <div className="lg:col-span-5">
+                <SignalCommandDeck
+                  symbol={selectedSymbol}
+                  marketMeta={activeMarketMeta}
+                  latestTick={latestTick}
+                  sampleWindow={sampleWindow}
+                  feedMode={feedMode}
+                  connectionStatus={diagnostics.status}
+                  onToggleConnection={handleToggleConnection}
+                  onOpenMarketModal={() => setMarketModalOpen(true)}
+                  activeStrategy={activeStrategy}
+                  onSelectStrategy={handleSelectStrategy}
+                  targetDigit={targetDigit}
+                  onSelectDigit={setTargetDigit}
+                  autoPatterns={autoPatterns}
+                  strategyResult={strategyResult}
+                  frequency={frequency}
+                  prediction={prediction}
+                  onGenerateSignal={handleGenerateCommandSignal}
+                />
+              </div>
+
+              {/* Right 7 Columns: Live Digit Tape, Window Controls & 10-Digit Frequency */}
+              <div className="lg:col-span-7 space-y-6">
+                <LivePriceHero
+                  symbol={selectedSymbol}
+                  marketMeta={activeMarketMeta}
+                  latestTick={latestTick}
+                  ticks={ticks}
+                  sampleWindow={sampleWindow}
+                  onSelectWindow={setSampleWindow}
+                  onOpenMarketModal={() => setMarketModalOpen(true)}
+                  subscription={activeSubscription}
+                  isStale={isStale}
+                  dataQualityRatio={dataQualityRatio}
+                  precisionWarnings={precisionWarnings}
+                  feedMode={feedMode}
+                  maxBufferSize={maxBufferSize}
+                />
+
+                <DigitFrequencyChart frequency={frequency} />
+              </div>
+            </div>
+
+            <AdvancedAnalysisModule
+              symbol={selectedSymbol}
+              feedMode={feedMode}
+              diagnostics={diagnostics}
+              ticks={ticks}
+              latestTick={latestTick}
+              sampleWindow={sampleWindow}
+              onSelectWindow={setSampleWindow}
+              maxBufferSize={maxBufferSize}
+              dataQualityRatio={dataQualityRatio}
+              frequency={frequency}
+              markov={markov}
+              patterns={patterns}
+              stats={stats}
+              signal={signal}
+              prediction={prediction}
+              signalMode={signalMode}
+              onChangeSignalMode={setSignalMode}
+              targetDigit={targetDigit}
+              onChangeTargetDigit={setTargetDigit}
+              sensitivity={thresholds.sensitivity}
+              onChangeSensitivity={(sensitivity) =>
+                updateThresholds({ sensitivity })
+              }
+              onOpenBacktesterTab={() => setActiveView('backtest')}
+            />
+          </div>
+        )}
+
+        {activeView === 'scanner' && (
+          <MultiMarketScanner
+            onInspectSymbol={() => {
+              setActiveView('terminal');
+            }}
+          />
+        )}
+
+        {activeView === 'backtest' && <HistoricalBacktestView />}
+
+        {activeView === 'diagnostics' && <SystemDiagnosticsView />}
+
+        {activeView === 'settings' && <SettingsView />}
+      </main>
+
+      <footer className="border-t border-slate-900 py-5 px-4 sm:px-6 text-xs text-slate-500">
+        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+          <span>
+            DERIV QUANT AI — Digit Intelligence & Quantitative Research Terminal
+          </span>
+          <span>
+            Public market-data research only · No account trading or guaranteed predictions
+          </span>
+        </div>
+      </footer>
+
+      <MarketSelectorModal
+        isOpen={marketModalOpen}
+        onClose={() => setMarketModalOpen(false)}
+        symbols={catalog}
+        selectedSymbol={selectedSymbol}
+        onSelectSymbol={selectMarket}
+        onRefreshSymbols={refreshActiveSymbols}
+      />
+    </div>
+  );
+}
