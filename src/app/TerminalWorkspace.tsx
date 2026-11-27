@@ -19,6 +19,7 @@ import {
   type DashboardStrategyId,
 } from '../engines/strategyDashboardEngine';
 import { useQuantAnalysis } from '../hooks/useQuantAnalysis';
+import { useAccountStore } from '../stores/useAccountStore';
 import { useMarketStore } from '../stores/useMarketStore';
 import { usePredictionStore } from '../stores/usePredictionStore';
 import { useScannerStore } from '../stores/useScannerStore';
@@ -122,9 +123,10 @@ export function TerminalWorkspace() {
       .onTickReceived(ctx.latestTick, ctx.prediction, ctx.feedMode);
   }, [latestTickId]);
 
-  // Establish initial live WebSocket connection once on mount
+  // Establish initial live WebSocket connection and load Deriv accounts once on mount
   useEffect(() => {
     initializeLiveConnection();
+    void useAccountStore.getState().loadAccounts({ autoConnect: true });
     return () => {
       disconnectLiveConnection();
     };

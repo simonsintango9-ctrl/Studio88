@@ -205,6 +205,7 @@ describe('Netlify Deriv Account & OTP Functions', () => {
     expect(valid.headers?.['Cache-Control']).toBe('no-store');
     expect(JSON.parse(valid.body)).toEqual({
       url: 'wss://api.derivws.com/trading/v1/options/ws?otp=abc123',
+      accountType: 'demo',
     });
 
     // Reject unexpected WebSocket host returned upstream
@@ -219,5 +220,101 @@ describe('Netlify Deriv Account & OTP Functions', () => {
       }),
     );
     expect(badHost.statusCode).toBe(502);
+  });
+
+  it('supports Netlify v2 Web Request, websocket_url response, and reverse-proxy APP_URL without APP_SESSION_SECRET', async () => {
+    delete process.env.APP_SESSION_SECRET;
+    process.env.APP_URL = 'https://ais-dev-example.run.app';
+
+    const sessionRes = await sessionHandler(
+      new Request('http://127.0.0.1:3000/api/session', {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:3000',
+          origin: 'https://ais-dev-example.run.app',
+          'sec-fetch-site': 'cross-site',
+          'x-requested-with': 'Studionn88',
+        },
+      }),
+    );
+    expect(sessionRes).toBeInstanceOf(Response);
+    const webSession = sessionRes as Response;
+    expect(webSession.status).toBe(200);
+    const { token } = (await webSession.json()) as { token: string };
+
+    // Untrusted third-party origin must still be blocked
+    const evilRes = await sessionHandler(
+      new Request('http://127.0.0.1:3000/api/session', {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:3000',
+          origin: 'https://evil-attacker.example.com',
+          'x-requested-with': 'Studionn88',
+        },
+      }),
+    );
+    expect((evilRes as Response).status).toBe(403);
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          accounts: [
+            { account_id: 'CR111222', account_type: 'real', currency: 'USD', balance: 500 },
+            { account_id: 'VRTC333444', account_type: 'demo', currency: 'USD', balance: 10000 },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          accounts: [
+            { account_id: 'CR111222', account_type: 'real', currency: 'USD', balance: 500 },
+            { account_id: 'VRTC333444', account_type: 'demo', currency: 'USD', balance: 10000 },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          otp: 'otp-token-1',
+          websocket_url: 'trading/v1/options/ws/real',
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const acctRes = (await derivAccountsHandler(
+      new Request('http://127.0.0.1:3000/api/deriv-accounts', {
+        method: 'GET',
+        headers: {
+          host: '127.0.0.1:3000',
+          origin: 'https://ais-dev-example.run.app',
+          authorization: `Bearer ${token}`,
+        },
+      }),
+    )) as Response;
+    expect(acctRes.status).toBe(200);
+
+    const otpRes = (await derivOtpHandler(
+      new Request('http://127.0.0.1:3000/api/deriv-otp', {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:3000',
+          origin: 'https://ais-dev-example.run.app',
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ accountId: 'CR111222' }),
+      }),
+    )) as Response;
+    expect(otpRes.status).toBe(200);
+    expect(await otpRes.json()).toEqual({
+      url: 'wss://api.derivws.com/trading/v1/options/ws/real?otp=otp-token-1',
+      accountType: 'real',
+    });
   });
 });

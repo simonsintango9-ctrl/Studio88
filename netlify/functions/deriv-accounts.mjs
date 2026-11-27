@@ -1,6 +1,10 @@
+import { fetchDerivAccountsViaV3 } from './_derivV3Fallback.mjs';
 import {
   authorizeSessionRequest,
+  extractDerivErrorMessage,
+  normalizeEnvCredential,
   parseRequestInput,
+  readResponsePayload,
   sendJsonResult,
 } from './_session.mjs';
 
@@ -16,12 +20,18 @@ export default async (request) => {
     return sendJsonResult(isWeb, auth.status, { error: auth.error });
   }
 
-  const token = process.env.DERIV_PAT;
-  const appId = process.env.DERIV_APP_ID;
+  const token = normalizeEnvCredential(process.env.DERIV_PAT, 'Bearer ');
+  const appId = normalizeEnvCredential(process.env.DERIV_APP_ID);
 
   if (!token || !appId) {
+    const missing = [
+      !token ? 'DERIV_PAT' : null,
+      !appId ? 'DERIV_APP_ID' : null,
+    ].filter(Boolean);
     return sendJsonResult(isWeb, 500, {
-      error: 'Deriv credentials are not configured',
+      code: 'CREDENTIALS_NOT_CONFIGURED',
+      missing,
+      error: `Deriv credentials are not configured (${missing.join(', ')})`,
     });
   }
 
@@ -38,11 +48,24 @@ export default async (request) => {
       },
     );
 
-    const result = await response.json();
+    const result = await readResponsePayload(response);
 
     if (!response.ok) {
+      const v1Message = extractDerivErrorMessage(result, 'Deriv account request failed');
+      if (response.status === 401) {
+        try {
+          const v3Result = await fetchDerivAccountsViaV3(token, appId);
+          return sendJsonResult(isWeb, 200, v3Result);
+        } catch {
+          return sendJsonResult(isWeb, 401, {
+            code: 'DERIV_AUTH_REJECTED',
+            error: `Deriv rejected DERIV_APP_ID / DERIV_PAT (${v1Message})`,
+            details: result,
+          });
+        }
+      }
       return sendJsonResult(isWeb, response.status, {
-        error: 'Deriv account request failed',
+        error: v1Message,
         details: result,
       });
     }

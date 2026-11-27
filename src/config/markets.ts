@@ -1,5 +1,9 @@
 export const DERIV_ENDPOINTS = {
+  REST_BASE: 'https://api.derivws.com',
+  WS_BASE: 'wss://api.derivws.com',
   PUBLIC_V1: 'wss://api.derivws.com/trading/v1/options/ws/public',
+  REAL_WS_V1: 'wss://api.derivws.com/trading/v1/options/ws/real',
+  DEMO_WS_V1: 'wss://api.derivws.com/trading/v1/options/ws/demo',
   LEGACY_V3_BASE: 'wss://ws.derivws.com/websockets/v3',
 } as const;
 

@@ -32,6 +32,18 @@ export interface ConnectDerivAccountCallbacks {
   onError?: () => void;
 }
 
+export class DerivApiClientError extends Error {
+  readonly code?: string;
+  readonly status: number;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'DerivApiClientError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 // Held strictly in JS memory (never written to localStorage or sessionStorage).
 let memorySessionToken: string | null = null;
 let memorySessionExpiresAt = 0;
@@ -55,12 +67,17 @@ async function ensureAppSessionToken(): Promise<string> {
   });
 
   if (!res.ok) {
-    throw new Error(`Unable to initialize application session (${res.status})`);
+    const errPayload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const msg =
+      typeof errPayload.error === 'string'
+        ? errPayload.error
+        : `Unable to initialize application session (${res.status})`;
+    throw new DerivApiClientError(msg, res.status);
   }
 
   const data = (await res.json()) as { token?: string; expiresAt?: number };
   if (typeof data.token !== 'string' || data.token.length === 0) {
-    throw new Error('Server did not return a valid session token');
+    throw new DerivApiClientError('Server did not return a valid session token', 500);
   }
 
   memorySessionToken = data.token;
@@ -113,16 +130,21 @@ export function normalizeDerivAccountsResponse(
       ? obj.accounts
       : dataObj && Array.isArray(dataObj.accounts)
         ? dataObj.accounts
-        : Array.isArray(payload)
-          ? payload
-          : [];
+        : dataObj && Array.isArray(dataObj.items)
+          ? dataObj.items
+          : Array.isArray(obj.result)
+            ? obj.result
+            : Array.isArray(payload)
+              ? payload
+              : [];
 
   const parsed: DerivAccountSummary[] = [];
 
   for (const entry of rawList) {
     if (!entry || typeof entry !== 'object') continue;
     const rec = entry as Record<string, unknown>;
-    const rawId = rec.account_id ?? rec.accountId ?? rec.loginid ?? rec.id;
+    const rawId =
+      rec.account_id ?? rec.accountId ?? rec.loginid ?? rec.account ?? rec.id;
     if (typeof rawId !== 'string' || rawId.trim().length === 0) continue;
 
     const accountId = rawId.trim();
@@ -138,7 +160,9 @@ export function normalizeDerivAccountsResponse(
     const accountType =
       typeof rawType === 'string' && rawType.trim().length > 0
         ? rawType.trim()
-        : 'unspecified';
+        : accountId.toUpperCase().startsWith('VR')
+          ? 'demo'
+          : 'real';
 
     const rawCurrency = rec.currency ?? rec.account_currency;
     const rawBalance = rec.balance ?? rec.available_balance;
@@ -167,6 +191,38 @@ export function normalizeDerivAccountsResponse(
   return parsed;
 }
 
+function extractApiError(
+  payload: Record<string, unknown>,
+  status: number,
+  fallback: string,
+): DerivApiClientError {
+  const code = typeof payload.code === 'string' ? payload.code : undefined;
+  const details =
+    payload.details && typeof payload.details === 'object'
+      ? (payload.details as Record<string, unknown>)
+      : null;
+
+  let msg = fallback;
+  if (typeof payload.error === 'string' && payload.error.trim().length > 0) {
+    msg = payload.error.trim();
+  } else if (details) {
+    if (
+      Array.isArray(details.errors) &&
+      details.errors[0] &&
+      typeof (details.errors[0] as Record<string, unknown>).message === 'string'
+    ) {
+      msg = String((details.errors[0] as Record<string, unknown>).message);
+    } else if (
+      details.error &&
+      typeof details.error === 'object' &&
+      typeof (details.error as Record<string, unknown>).message === 'string'
+    ) {
+      msg = String((details.error as Record<string, unknown>).message);
+    }
+  }
+  return new DerivApiClientError(msg, status, code);
+}
+
 export async function fetchDerivAccounts(): Promise<{
   accounts: DerivAccountSummary[];
   rawResponse: unknown;
@@ -185,11 +241,11 @@ export async function fetchDerivAccounts(): Promise<{
     if (response.status === 401) {
       clearInMemoryAppSession();
     }
-    const msg =
-      typeof payload.error === 'string'
-        ? payload.error
-        : `Deriv accounts request failed (${response.status})`;
-    throw new Error(msg);
+    throw extractApiError(
+      payload,
+      response.status,
+      `Deriv accounts request failed (${response.status})`,
+    );
   }
 
   return {
@@ -202,7 +258,7 @@ export async function requestDerivAccountOtp(
   accountId: string,
 ): Promise<DerivOtpResult> {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(accountId)) {
-    throw new Error('Invalid Deriv account ID format');
+    throw new DerivApiClientError('Invalid Deriv account ID format', 400);
   }
 
   const sessionToken = await ensureAppSessionToken();
@@ -221,35 +277,57 @@ export async function requestDerivAccountOtp(
     if (response.status === 401) {
       clearInMemoryAppSession();
     }
-    const msg =
-      typeof payload.error === 'string'
-        ? payload.error
-        : `Unable to authenticate account (${response.status})`;
-    throw new Error(msg);
+    throw extractApiError(
+      payload,
+      response.status,
+      `Unable to authenticate account (${response.status})`,
+    );
   }
 
-  const url = payload.url;
+  const rawUrl = payload.url ?? payload.websocket_url;
+  let normalizedWsUrl = '';
   let isValidDerivWss = false;
-  if (typeof url === 'string') {
+  if (typeof rawUrl === 'string' && rawUrl.trim().length > 0) {
     try {
-      const parsedUrl = new URL(url);
+      const trimmed = rawUrl.trim();
+      const withOrigin =
+        trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('ws://') ||
+        trimmed.startsWith('wss://')
+          ? trimmed
+          : trimmed.startsWith('/')
+            ? `https://api.derivws.com${trimmed}`
+            : `https://api.derivws.com/${trimmed}`;
+      const parsedUrl = new URL(withOrigin);
+      if (parsedUrl.protocol === 'https:') {
+        parsedUrl.protocol = 'wss:';
+      }
       const host = parsedUrl.hostname.toLowerCase();
+      const hasOtpParam = Boolean(parsedUrl.searchParams.get('otp')?.trim());
       isValidDerivWss =
         parsedUrl.protocol === 'wss:' &&
+        hasOtpParam &&
         (host === 'derivws.com' ||
           host.endsWith('.derivws.com') ||
           host === 'deriv.com' ||
           host.endsWith('.deriv.com'));
+      if (isValidDerivWss) {
+        normalizedWsUrl = parsedUrl.toString();
+      }
     } catch {
       isValidDerivWss = false;
     }
   }
   if (!isValidDerivWss) {
-    throw new Error('Invalid WebSocket OTP URL returned from server');
+    throw new DerivApiClientError(
+      'Invalid WebSocket OTP URL returned from server',
+      502,
+    );
   }
 
   return {
-    url: url as string,
+    url: normalizedWsUrl,
     expiresAt: Date.now() + 120_000,
     singleUse: true,
   };
@@ -261,6 +339,14 @@ export async function connectDerivAccount(
 ): Promise<{ ws: WebSocket; otp: DerivOtpResult }> {
   const otp = await requestDerivAccountOtp(accountId);
   const ws = new WebSocket(otp.url);
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stopPing = () => {
+    if (pingTimer) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+  };
 
   ws.onopen = () => {
     ws.send(
@@ -269,6 +355,11 @@ export async function connectDerivAccount(
         subscribe: 1,
       }),
     );
+    pingTimer = setInterval(() => {
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ ping: 1 }));
+      }
+    }, 30_000);
     callbacks.onOpen?.();
   };
 
@@ -284,22 +375,43 @@ export async function connectDerivAccount(
         }
       }
 
-      if (data.msg_type === 'balance' && data.balance && typeof data.balance === 'object') {
-        const balObj = data.balance as Record<string, unknown>;
-        const numericBalance = Number(balObj.balance);
-        if (Number.isFinite(numericBalance)) {
-          callbacks.onBalance?.({
-            balance: numericBalance,
-            currency:
-              typeof balObj.currency === 'string' && balObj.currency.trim().length > 0
-                ? balObj.currency.trim()
-                : '',
-            loginid:
-              typeof balObj.loginid === 'string' && balObj.loginid.trim().length > 0
-                ? balObj.loginid.trim()
-                : accountId,
-            raw: balObj,
-          });
+      if (data.msg_type === 'balance') {
+        if (data.balance && typeof data.balance === 'object') {
+          const balObj = data.balance as Record<string, unknown>;
+          const numericBalance = Number(balObj.balance ?? balObj.amount);
+          if (Number.isFinite(numericBalance)) {
+            callbacks.onBalance?.({
+              balance: numericBalance,
+              currency:
+                typeof balObj.currency === 'string' && balObj.currency.trim().length > 0
+                  ? balObj.currency.trim()
+                  : '',
+              loginid:
+                typeof balObj.loginid === 'string' && balObj.loginid.trim().length > 0
+                  ? balObj.loginid.trim()
+                  : accountId,
+              raw: balObj,
+            });
+          }
+        } else if (
+          typeof data.balance === 'number' ||
+          typeof data.balance === 'string'
+        ) {
+          const numericBalance = Number(data.balance);
+          if (Number.isFinite(numericBalance)) {
+            callbacks.onBalance?.({
+              balance: numericBalance,
+              currency:
+                typeof data.currency === 'string' && data.currency.trim().length > 0
+                  ? data.currency.trim()
+                  : '',
+              loginid:
+                typeof data.loginid === 'string' && data.loginid.trim().length > 0
+                  ? data.loginid.trim()
+                  : accountId,
+              raw: data,
+            });
+          }
         }
       }
     } catch {
@@ -308,10 +420,12 @@ export async function connectDerivAccount(
   };
 
   ws.onerror = () => {
+    stopPing();
     callbacks.onError?.();
   };
 
   ws.onclose = (ev: CloseEvent) => {
+    stopPing();
     callbacks.onClose?.(ev.code);
   };
 

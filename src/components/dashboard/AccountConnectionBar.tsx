@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   KeyRound,
   Link2,
   RefreshCw,
@@ -16,6 +17,8 @@ export function AccountConnectionBar() {
     isLoadingAccounts,
     hasLoadedAccounts,
     accountsError,
+    credentialsMissing,
+    credentialsRejected,
     isConnectingOtp,
     otpError,
     socketStatus,
@@ -37,6 +40,7 @@ export function AccountConnectionBar() {
     accounts.find((a) => a.accountId === selectedAccountId) ?? null;
 
   const isConnected = socketStatus === 'OPEN';
+  const isConnecting = isConnectingOtp || socketStatus === 'CONNECTING';
   const displayedBalance =
     isConnected && liveBalance !== null
       ? liveBalance.toLocaleString(undefined, {
@@ -64,7 +68,7 @@ export function AccountConnectionBar() {
 
           <button
             type="button"
-            onClick={loadAccounts}
+            onClick={() => loadAccounts({ autoConnect: true })}
             disabled={isLoadingAccounts}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-100 dark:bg-[#111A2E] border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-slate-200 hover:border-cyan-700 dark:hover:border-cyan-400 transition-colors cursor-pointer disabled:opacity-50"
           >
@@ -143,7 +147,7 @@ export function AccountConnectionBar() {
             </span>
             {isConnected && connectedAccountId && (
               <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">
-                · {connectedAccountId}
+                · WS OPEN ({connectedAccountId})
               </span>
             )}
           </div>
@@ -155,20 +159,18 @@ export function AccountConnectionBar() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-200 border border-slate-400 dark:border-slate-700 text-xs font-semibold hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
             >
               <Unplug className="w-3.5 h-3.5" />
-              <span>Disconnect Account</span>
+              <span>Disconnect WS</span>
             </button>
           ) : (
             <button
               type="button"
-              disabled={!selectedAccountId || isConnectingOtp}
+              disabled={!selectedAccountId || isConnecting}
               onClick={() => connectSelectedAccount()}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Link2 className="w-3.5 h-3.5" />
               <span>
-                {isConnectingOtp
-                  ? 'Connecting OTP…'
-                  : 'Connect Account WS'}
+                {isConnecting ? 'Connecting WS…' : 'Connect Account WS'}
               </span>
             </button>
           )}
@@ -178,24 +180,48 @@ export function AccountConnectionBar() {
       {(accountsError || otpError) && (
         <div
           role="alert"
-          className="rounded-md border border-red-400 dark:border-red-500/35 bg-red-100 dark:bg-red-500/10 px-3 py-1.5 text-xs text-red-900 dark:text-red-200"
+          className="rounded-md border border-red-400 dark:border-red-500/35 bg-red-100 dark:bg-red-500/10 px-3 py-2 text-xs text-red-900 dark:text-red-200 flex items-start gap-2"
         >
-          {otpError ?? accountsError}
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-700 dark:text-red-300" />
+          <div className="space-y-0.5">
+            <div className="font-semibold">{otpError ?? accountsError}</div>
+            {credentialsMissing && (
+              <div className="text-[11px] text-red-800 dark:text-red-300/90">
+                Add <span className="font-mono font-semibold">DERIV_PAT</span> and{' '}
+                <span className="font-mono font-semibold">DERIV_APP_ID</span> to your
+                deployment Environment Variables / Secrets, then click{' '}
+                <strong>Load Accounts</strong>.
+              </div>
+            )}
+            {credentialsRejected && (
+              <div className="text-[11px] text-red-800 dark:text-red-300/90">
+                Deriv rejected <span className="font-mono font-semibold">DERIV_APP_ID</span>{' '}
+                or <span className="font-mono font-semibold">DERIV_PAT</span>. Register a
+                Personal Access Token (PAT) application at{' '}
+                <span className="font-mono font-semibold">developers.deriv.com</span> with{' '}
+                <span className="font-mono">trade</span> &amp;{' '}
+                <span className="font-mono">read</span> scopes and update your server secrets.
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {!hasLoadedAccounts && !accountsError && (
+      {!hasLoadedAccounts && !accountsError && !isLoadingAccounts && (
         <div className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
           <span>
-            Click <strong>Load Accounts</strong> to retrieve your Demo and Real accounts from <span className="font-mono">/api/deriv-accounts</span>, then connect via one-time OTP WebSocket.
+            Ready to load your Demo and Real accounts from{' '}
+            <span className="font-mono">/api/deriv-accounts</span> and connect via
+            one-time OTP WebSocket.
           </span>
         </div>
       )}
 
       {hasLoadedAccounts && filteredAccounts.length === 0 && !accountsError && (
         <div className="text-[11px] text-amber-800 dark:text-amber-300">
-          No {selectedCategory === 'demo' ? 'Demo' : 'Real'} accounts were returned in the Deriv response.
+          No {selectedCategory === 'demo' ? 'Demo' : 'Real'} accounts were returned in
+          the Deriv response.
         </div>
       )}
     </section>

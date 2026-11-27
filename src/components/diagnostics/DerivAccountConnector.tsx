@@ -18,6 +18,7 @@ export function DerivAccountConnector() {
     isLoadingAccounts,
     hasLoadedAccounts,
     accountsError,
+    credentialsRejected,
     isConnectingOtp,
     otpError,
     otpExpiresAt,
@@ -70,7 +71,7 @@ export function DerivAccountConnector() {
 
         <button
           type="button"
-          onClick={loadAccounts}
+          onClick={() => loadAccounts({ autoConnect: true })}
           disabled={isLoadingAccounts}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-cyan-700 hover:bg-cyan-800 text-white dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
         >
@@ -89,9 +90,27 @@ export function DerivAccountConnector() {
       {accountsError && (
         <div
           role="alert"
-          className="rounded-md border border-red-400 dark:border-red-500/35 bg-red-100 dark:bg-red-500/10 px-3 py-2 text-xs text-red-900 dark:text-red-200"
+          className="rounded-md border border-red-400 dark:border-red-500/35 bg-red-100 dark:bg-red-500/10 px-3 py-2 text-xs text-red-900 dark:text-red-200 space-y-1"
         >
-          {accountsError} — Ensure <span className="font-mono">DERIV_PAT</span> and <span className="font-mono">DERIV_APP_ID</span> are configured in server secrets.
+          <div className="font-semibold">{accountsError}</div>
+          <div className="text-[11px]">
+            {credentialsRejected ? (
+              <>
+                Ensure <span className="font-mono font-semibold">DERIV_APP_ID</span> is an
+                active Personal Access Token (PAT) App ID registered at{' '}
+                <span className="font-mono font-semibold">developers.deriv.com</span>{' '}
+                matching your <span className="font-mono font-semibold">DERIV_PAT</span>{' '}
+                (<span className="font-mono">read</span> /{' '}
+                <span className="font-mono">trade</span> scopes).
+              </>
+            ) : (
+              <>
+                Ensure <span className="font-mono">DERIV_PAT</span> and{' '}
+                <span className="font-mono">DERIV_APP_ID</span> are configured in server
+                secrets.
+              </>
+            )}
+          </div>
         </div>
       )}
 

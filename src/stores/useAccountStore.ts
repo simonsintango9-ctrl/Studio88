@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   connectDerivAccount,
+  DerivApiClientError,
   fetchDerivAccounts,
   type DerivAccountCategory,
   type DerivAccountSummary,
@@ -17,6 +18,8 @@ interface AccountState {
   isLoadingAccounts: boolean;
   hasLoadedAccounts: boolean;
   accountsError: string | null;
+  credentialsMissing: boolean;
+  credentialsRejected: boolean;
 
   isConnectingOtp: boolean;
   otpError: string | null;
@@ -30,7 +33,7 @@ interface AccountState {
   liveCurrency: string | null;
   lastBalanceUpdateAt: number | null;
 
-  loadAccounts: () => Promise<void>;
+  loadAccounts: (options?: { autoConnect?: boolean }) => Promise<void>;
   selectCategory: (category: DerivAccountCategory) => void;
   selectAccountId: (accountId: string) => void;
   connectSelectedAccount: (overrideAccountId?: string) => Promise<void>;
@@ -44,6 +47,8 @@ export const useAccountStore = create<AccountState>((set, get) => ({
   isLoadingAccounts: false,
   hasLoadedAccounts: false,
   accountsError: null,
+  credentialsMissing: false,
+  credentialsRejected: false,
 
   isConnectingOtp: false,
   otpError: null,
@@ -57,8 +62,14 @@ export const useAccountStore = create<AccountState>((set, get) => ({
   liveCurrency: null,
   lastBalanceUpdateAt: null,
 
-  loadAccounts: async () => {
-    set({ isLoadingAccounts: true, accountsError: null });
+  loadAccounts: async (options = { autoConnect: true }) => {
+    if (get().isLoadingAccounts) return;
+    set({
+      isLoadingAccounts: true,
+      accountsError: null,
+      credentialsMissing: false,
+      credentialsRejected: false,
+    });
     try {
       const { accounts } = await fetchDerivAccounts();
       const state = get();
@@ -87,18 +98,39 @@ export const useAccountStore = create<AccountState>((set, get) => ({
         selectedAccountId: nextSelectedId,
         hasLoadedAccounts: true,
         isLoadingAccounts: false,
+        credentialsMissing: false,
       });
+
+      const shouldAutoConnect =
+        options.autoConnect !== false &&
+        Boolean(nextSelectedId) &&
+        state.socketStatus !== 'OPEN' &&
+        state.socketStatus !== 'CONNECTING';
+
+      if (shouldAutoConnect) {
+        void get().connectSelectedAccount(nextSelectedId);
+      }
     } catch (err) {
+      const isMissingCreds =
+        (err instanceof DerivApiClientError &&
+          err.code === 'CREDENTIALS_NOT_CONFIGURED') ||
+        (err instanceof Error && /not configured/i.test(err.message));
+      const isRejectedCreds =
+        err instanceof DerivApiClientError &&
+        (err.code === 'DERIV_AUTH_REJECTED' || err.status === 401);
+
       set({
         accountsError:
           err instanceof Error ? err.message : 'Unable to fetch Deriv accounts',
+        credentialsMissing: isMissingCreds,
+        credentialsRejected: isRejectedCreds,
         isLoadingAccounts: false,
       });
     }
   },
 
   selectCategory: (category) => {
-    const { accounts, selectedAccountId } = get();
+    const { accounts, selectedAccountId, connectedAccountId, socketStatus } = get();
     const matching = accounts.filter((a) => a.category === category);
     const keepCurrent = matching.some((a) => a.accountId === selectedAccountId);
     const nextSelectedId = keepCurrent
@@ -109,15 +141,28 @@ export const useAccountStore = create<AccountState>((set, get) => ({
       selectedAccountId: nextSelectedId,
       otpError: null,
     });
+    if (
+      nextSelectedId &&
+      (nextSelectedId !== connectedAccountId || socketStatus !== 'OPEN')
+    ) {
+      void get().connectSelectedAccount(nextSelectedId);
+    }
   },
 
   selectAccountId: (accountId) => {
-    const match = get().accounts.find((a) => a.accountId === accountId);
+    const { accounts, connectedAccountId, socketStatus } = get();
+    const match = accounts.find((a) => a.accountId === accountId);
     set({
       selectedAccountId: accountId,
       selectedCategory: match ? match.category : get().selectedCategory,
       otpError: null,
     });
+    if (
+      accountId &&
+      (accountId !== connectedAccountId || socketStatus !== 'OPEN')
+    ) {
+      void get().connectSelectedAccount(accountId);
+    }
   },
 
   connectSelectedAccount: async (overrideAccountId) => {
@@ -125,6 +170,8 @@ export const useAccountStore = create<AccountState>((set, get) => ({
     if (!targetId) return;
 
     if (activeAccountWs) {
+      activeAccountWs.onclose = null;
+      activeAccountWs.onerror = null;
       activeAccountWs.close();
       activeAccountWs = null;
     }
@@ -195,9 +242,15 @@ export const useAccountStore = create<AccountState>((set, get) => ({
         isConnectingOtp: false,
       });
     } catch (err) {
+      const isMissingCreds =
+        (err instanceof DerivApiClientError &&
+          err.code === 'CREDENTIALS_NOT_CONFIGURED') ||
+        (err instanceof Error && /not configured/i.test(err.message));
+
       set({
         isConnectingOtp: false,
         socketStatus: 'ERROR',
+        credentialsMissing: isMissingCreds || get().credentialsMissing,
         otpError:
           err instanceof Error ? err.message : 'Unable to authenticate account',
       });
@@ -206,6 +259,8 @@ export const useAccountStore = create<AccountState>((set, get) => ({
 
   disconnectAccountSocket: () => {
     if (activeAccountWs) {
+      activeAccountWs.onclose = null;
+      activeAccountWs.onerror = null;
       activeAccountWs.close();
       activeAccountWs = null;
     }
