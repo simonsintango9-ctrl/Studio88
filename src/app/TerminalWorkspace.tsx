@@ -3,6 +3,7 @@ import { FlaskConical, Moon, Radio, Sun } from 'lucide-react';
 import { HistoricalBacktestView } from '../components/backtest/HistoricalBacktestView';
 import { DigitFrequencyChart } from '../components/charts/DigitFrequencyChart';
 import { UncertaintyNotice } from '../components/common/UncertaintyNotice';
+import { AccountConnectionBar } from '../components/dashboard/AccountConnectionBar';
 import { AdvancedAnalysisModule } from '../components/dashboard/AdvancedAnalysisModule';
 import { BestLiveMarketAnalyser } from '../components/dashboard/BestLiveMarketAnalyser';
 import { LivePriceHero } from '../components/dashboard/LivePriceHero';
@@ -297,6 +298,7 @@ export function TerminalWorkspace() {
         {/* Active View Content */}
         {activeView === 'terminal' && (
           <div className="space-y-6">
+            <AccountConnectionBar />
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Left 5 Columns: Photo-Styled Signal Command Deck */}
               <div className="lg:col-span-5">
