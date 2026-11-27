@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('DERIV QUANT AI Terminal E2E', () => {
+test.describe('Studionn88 Terminal E2E', () => {
   test('renders terminal, switches to simulation mode, runs scanner and backtest, and adapts to mobile', async ({
     page,
   }) => {
     await page.goto('/');
-    await expect(page.getByText('DERIV QUANT AI').first()).toBeVisible();
+    await expect(page.getByText('Studionn88').first()).toBeVisible();
 
     // Switch to Simulation Mode for deterministic offline verification
     await page.getByRole('button', { name: /Simulation Mode/i }).click();
@@ -36,6 +36,6 @@ test.describe('DERIV QUANT AI Terminal E2E', () => {
     // Check mobile viewport responsiveness
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Terminal' }).first().click();
-    await expect(page.getByText('DERIV QUANT AI').first()).toBeVisible();
+    await expect(page.getByText('Studionn88').first()).toBeVisible();
   });
 });

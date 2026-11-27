@@ -403,7 +403,7 @@ export function TerminalWorkspace() {
       <footer className="border-t border-slate-300 dark:border-slate-900 py-5 px-4 sm:px-6 text-xs text-slate-600 dark:text-slate-500">
         <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
           <span>
-            DERIV QUANT AI — Digit Intelligence & Quantitative Research Terminal
+            Studionn88 — Digit Intelligence & Quantitative Research Terminal
           </span>
           <span>
             Public market-data research only · No account trading or guaranteed predictions

@@ -57,7 +57,7 @@ export function TopBar({
           onClick={() => onSelectView('terminal')}
           className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-950 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer hover:text-cyan-700 dark:hover:text-cyan-300 transition-colors"
         >
-          DERIV QUANT AI
+          Studionn88
         </button>
 
         {/* Zone 2: Navigation links */}
