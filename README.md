@@ -1,4 +1,4 @@
-# DERIV QUANT AI — Digit Intelligence & Market Analysis Terminal
+# Studionn88 — Digit Intelligence & Market Analysis Terminal
 
 A browser-based quantitative digit research terminal built with React 19, TypeScript, Vite, Tailwind CSS, Zustand, Recharts, Zod, Vitest, and Playwright. Connects directly to Deriv's public market-data WebSocket infrastructure without requiring account tokens or passwords.
 
