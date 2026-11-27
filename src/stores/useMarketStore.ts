@@ -107,9 +107,9 @@ export const useMarketStore = create<MarketState>((set, get) => ({
 
   initializeLiveConnection: () => {
     const conn = getOrCreateConnection();
-    const { adapter, legacyAppId, maxBufferSize } = useSettingsStore.getState();
+    const { adapter, maxBufferSize } = useSettingsStore.getState();
     conn.getBufferManager().setMaxBufferSize(maxBufferSize);
-    conn.configureProtocol(adapter, legacyAppId);
+    conn.configureProtocol(adapter);
     conn.connect();
     const { selectedSymbol } = get();
     conn.subscribeMarket(selectedSymbol, 300);

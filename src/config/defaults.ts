@@ -18,7 +18,7 @@ export const DEFAULT_SIGNAL_THRESHOLDS: SignalThresholds = {
 };
 
 export const DEFAULT_SCANNER_CONFIG = {
-  autoScanEnabled: false,
+  autoScanEnabled: true,
   intervalSeconds: 12,
   maxConcurrentSubscriptions: 6,
   historyBootstrapCount: 200,

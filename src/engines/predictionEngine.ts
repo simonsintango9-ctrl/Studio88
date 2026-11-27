@@ -167,7 +167,10 @@ export function runMatchesPredictionEngine(
   });
   const algo4 = normalizeDistribution(rawAlgo4);
 
-  // Ensemble combination normalized across 0..9
+  const effectiveSample = Math.min(n, 500);
+  const stats = runStatisticalTests(digits.slice(-500), 500, 0.05);
+
+  // Ensemble combination weighted higher when entropy is low (dampened toward 0.10 when entropy is high to avoid low-edge signals)
   const rawEnsemble = DIGITS.map(
     (d) =>
       0.35 * algo1[d] +
@@ -175,10 +178,15 @@ export function runMatchesPredictionEngine(
       0.25 * algo3[d] +
       0.20 * algo4[d],
   );
-  const ensemble = normalizeDistribution(rawEnsemble);
-
-  const effectiveSample = Math.min(n, 500);
-  const stats = runStatisticalTests(digits.slice(-500), 500, 0.05);
+  const entropyPredictionGain = clamp(
+    0.35 + 0.65 * stats.confidence.entropyWeight,
+    0.35,
+    1.0,
+  );
+  const entropyWeightedEnsemble = DIGITS.map(
+    (d) => 0.1 + entropyPredictionGain * (rawEnsemble[d] - 0.1),
+  );
+  const ensemble = normalizeDistribution(entropyWeightedEnsemble);
 
   const candidates: DigitPredictionCandidate[] = DIGITS.map((d) => {
     const pEst = ensemble[d];
@@ -305,7 +313,7 @@ export function runMatchesPredictionEngine(
     {
       name: 'Entropy Ceiling',
       passed: n === 0 ? false : stats.entropy.normalized <= maxNormalizedEntropy,
-      detail: `Normalized entropy ${(stats.entropy.normalized * 100).toFixed(2)}% vs max ${(maxNormalizedEntropy * 100).toFixed(2)}%.`,
+      detail: `Normalized entropy ${(stats.entropy.normalized * 100).toFixed(2)}% (weight ${(stats.confidence.entropyWeight * 100).toFixed(0)}%, Confidence ${stats.confidence.score.toFixed(1)}/100).`,
     },
     {
       name: 'Chi-Square Filter',
@@ -372,6 +380,9 @@ export function runMatchesPredictionEngine(
     breakevenProbability,
     normalizedEntropy: stats.entropy.normalized,
     chiSquarePValue: stats.chiSquare.pValue,
+    recentFrequencyStdDev: stats.confidence.frequencyStdDev,
+    entropyWeight: stats.confidence.entropyWeight,
+    confidenceScore: stats.confidence.score,
     topSignalStability: top?.signalStability ?? 0,
     recommendation,
     recommendedDigit: recommendation === 'SIGNAL' && top ? top.digit : null,

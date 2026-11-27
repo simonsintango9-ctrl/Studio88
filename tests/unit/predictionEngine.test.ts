@@ -52,6 +52,8 @@ describe('Multi-Algorithm Prediction Engine & Performance Tracker', () => {
     expect(out.recommendedDigit).toBeNull();
     expect(out.topCandidate?.expectedValueLowerBound).toBeLessThan(0);
     expect(out.gateReasons.length).toBeGreaterThan(0);
+    expect(out.confidenceScore).toBeLessThan(35);
+    expect(out.entropyWeight).toBeLessThan(0.6);
   });
 
   it('emits SIGNAL when strong multi-algorithm positive lower-bound EV exists', () => {
@@ -73,6 +75,9 @@ describe('Multi-Algorithm Prediction Engine & Performance Tracker', () => {
     expect(out.topCandidate?.expectedValueLowerBound).toBeGreaterThan(0);
     expect(out.recommendation).toBe('SIGNAL');
     expect(out.recommendedDigit).toBe(7);
+    expect(out.confidenceScore).toBeGreaterThan(75);
+    expect(out.entropyWeight).toBeCloseTo(1.0, 4);
+    expect(out.recentFrequencyStdDev).toBeGreaterThan(0.05);
   });
 
   it('emits NO_TRADE when feed is stale or sample is below minimum', () => {

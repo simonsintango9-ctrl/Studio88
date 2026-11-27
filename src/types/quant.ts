@@ -123,6 +123,15 @@ export interface StatisticalTestsResult {
     statusLabel: 'INSUFFICIENT' | 'MODERATE' | 'ADEQUATE' | 'HIGH';
     limitations: string[];
   };
+  confidence: {
+    score: number; // 0..100 weighted by recent digit frequency stdDev & inverse entropy
+    frequencyStdDev: number; // stdDev of recent digit frequencies p0..p9
+    expectedUniformStdDev: number; // sqrt(0.1 * 0.9 / recentN)
+    stdDevExcessRatio: number; // frequencyStdDev / expectedUniformStdDev
+    entropyWeight: number; // 0.15..1.0 higher when entropy is low to avoid low-edge signals
+    isLowEdgeRegime: boolean; // true when entropy is high or dispersion is near uniform
+    interpretation: string;
+  };
 }
 
 export type SignalMode = 'MATCHES' | 'DIFFERS';
@@ -216,6 +225,12 @@ export interface ScannerMarketEntry {
   hasSufficientData: boolean;
   chiSquarePValue: number | null;
   normalizedEntropy: number | null;
+  frequencyStdDev: number | null;
+  entropyWeight: number | null;
+  confidenceScore: number; // 0..100
+  isLowEdgeRegime: boolean;
+  bestStrategyLabel: string;
+  recommendedAction: string;
   bestMatchesCandidate: MatchesDiffersCandidate | null;
   bestDiffersCandidate: MatchesDiffersCandidate | null;
   topSignal: AnalyticalSignal | null;
@@ -358,6 +373,9 @@ export interface PredictionEngineOutput {
   breakevenProbability: number; // 1 / payoutMultiplier
   normalizedEntropy: number;
   chiSquarePValue: number;
+  recentFrequencyStdDev: number;
+  entropyWeight: number;
+  confidenceScore: number; // 0..100 based on recent frequency stdDev & low-entropy weighting
   topSignalStability: number; // 0..1
   recommendation: PredictionRecommendation;
   recommendedDigit: Digit | null;

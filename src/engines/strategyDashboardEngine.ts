@@ -18,6 +18,12 @@ export type DashboardStrategyId =
   | 'TOUCH_NO_TOUCH'
   | 'ASIAN_BARRIER';
 
+export type SignalEdgeTier =
+  | 'STRONG_EDGE'
+  | 'MODERATE_EDGE'
+  | 'LOW_EDGE'
+  | 'NO_TRADE';
+
 export interface AutoPatternSummaryItem {
   id: 'EVEN_ODD' | 'OVER_UNDER' | 'RISE_FALL' | 'MATCHES';
   label: string;
@@ -30,10 +36,15 @@ export interface AutoPatternSummaryItem {
 export interface StrategySignalResult {
   strategy: DashboardStrategyId;
   strategyLabel: string;
-  headline: string; // e.g., "MATCH 8", "ODD", "OVER 4", "NO TRADE"
+  headline: string; // e.g., "MATCH 8", "ODD", "OVER 4", or "NO TRADE" when stale/insufficient
   advisoryLean: string; // Always shows highest statistical lean for research transparency
+  edgeTier: SignalEdgeTier;
+  statusLabel: string;
   isActionableSignal: boolean;
   confidencePct: number; // 0..100 calibrated strength / probability display
+  confidenceScore: number; // 0..100 statistical confidence from recent digit freq stdDev & low-entropy weight
+  frequencyStdDev: number;
+  entropyWeight: number;
   estimatedProbability: number; // 0..1
   baselineProbability: number; // 0..1
   confidenceInterval: [number, number];
@@ -74,6 +85,46 @@ function smoothedBinaryStats(
   const zScore = se > 0 ? (successes / trials - priorMean) / se : 0;
   const pValue = normalTwoTailedPValue(zScore);
   return { posterior, ci, zScore, pValue };
+}
+
+function classifyBinaryEdge(
+  insufficient: boolean,
+  pValue: number,
+  posterior: number,
+  baseline: number,
+  entropyWeight: number,
+  minDeltaForModerate = 0.012,
+): { edgeTier: SignalEdgeTier; isActionable: boolean; statusLabel: string } {
+  if (insufficient) {
+    return {
+      edgeTier: 'NO_TRADE',
+      isActionable: false,
+      statusLabel: 'Awaiting Fresh Minimum Sample',
+    };
+  }
+  if (pValue < 0.05 && posterior > baseline) {
+    return {
+      edgeTier: 'STRONG_EDGE',
+      isActionable: true,
+      statusLabel: 'Recommended Signal · Statistically Significant',
+    };
+  }
+  if (
+    posterior - baseline >= minDeltaForModerate &&
+    pValue < 0.35 &&
+    entropyWeight >= 0.25
+  ) {
+    return {
+      edgeTier: 'MODERATE_EDGE',
+      isActionable: true,
+      statusLabel: 'Recommended Signal · Empirical Skew Detected',
+    };
+  }
+  return {
+    edgeTier: 'LOW_EDGE',
+    isActionable: false,
+    statusLabel: 'Best Ranked Candidate · Low Edge (Near Uniform)',
+  };
 }
 
 export function computeAutoPatternSummary(
@@ -125,7 +176,7 @@ export function computeAutoPatternSummary(
       predictionLabel: n > 0 ? (pickOdd ? 'ODD' : 'EVEN') : '—',
       probability: parityProb,
       sampleSize: n,
-      hasEdge: n >= 25 && oddS.pValue < 0.05,
+      hasEdge: n >= 25 && (oddS.pValue < 0.05 || parityProb >= 0.515),
     },
     {
       id: 'OVER_UNDER',
@@ -133,7 +184,7 @@ export function computeAutoPatternSummary(
       predictionLabel: n > 0 ? (pickOver ? 'OVER' : 'UNDER') : '—',
       probability: overUnderProb,
       sampleSize: n,
-      hasEdge: n >= 25 && overS.pValue < 0.05,
+      hasEdge: n >= 25 && (overS.pValue < 0.05 || overUnderProb >= 0.515),
     },
     {
       id: 'RISE_FALL',
@@ -141,7 +192,7 @@ export function computeAutoPatternSummary(
       predictionLabel: rfTrials > 0 ? (pickRise ? 'RISE' : 'FALL') : '—',
       probability: rfProb,
       sampleSize: rfTrials,
-      hasEdge: rfTrials >= 25 && riseS.pValue < 0.05,
+      hasEdge: rfTrials >= 25 && (riseS.pValue < 0.05 || rfProb >= 0.515),
     },
     {
       id: 'MATCHES',
@@ -149,7 +200,10 @@ export function computeAutoPatternSummary(
       predictionLabel: n > 0 ? `${matchDigit}` : '—',
       probability: matchProb,
       sampleSize: prediction.sampleSize,
-      hasEdge: prediction.recommendation === 'SIGNAL',
+      hasEdge:
+        prediction.recommendation === 'SIGNAL' ||
+        (prediction.sampleSize >= 25 &&
+          Boolean(topMatch && topMatch.edgeOverUniform >= 0.005)),
     },
   ];
 }
@@ -203,29 +257,75 @@ export function evaluateDashboardStrategy(
       const prob = candidate?.ensembleProbability ?? 0.1;
       const ci = candidate?.confidenceInterval ?? ([0, 1] as [number, number]);
       const chosen = candidate?.digit ?? resolvedDigit;
-      const passesSelected =
+      const matchInsufficient =
+        isStale || prediction.sampleSize < minSampleSize || !candidate;
+
+      const strictSignal =
+        !matchInsufficient &&
         prediction.recommendation === 'SIGNAL' &&
         (targetDigit === 'AUTO_BEST' ||
-          (candidate !== null &&
-            candidate.expectedValuePoint > 0 &&
-            candidate.modelAgreement >= 0.45));
+          (candidate.expectedValuePoint > 0 && candidate.modelAgreement >= 0.45));
+
+      const moderateEdge =
+        !matchInsufficient &&
+        !strictSignal &&
+        candidate.edgeOverUniform >= 0.004 &&
+        candidate.modelAgreement >= 0.4;
+
+      const edgeTier: SignalEdgeTier = matchInsufficient
+        ? 'NO_TRADE'
+        : strictSignal
+          ? 'STRONG_EDGE'
+          : moderateEdge
+            ? 'MODERATE_EDGE'
+            : 'LOW_EDGE';
+
+      const isActionableSignal = edgeTier === 'STRONG_EDGE' || edgeTier === 'MODERATE_EDGE';
+
+      const statusLabel =
+        edgeTier === 'NO_TRADE'
+          ? isStale
+            ? 'Feed Stale — Signal Paused'
+            : `Collecting Minimum Sample (${prediction.sampleSize}/${minSampleSize}t)`
+          : edgeTier === 'STRONG_EDGE'
+            ? 'Recommended Signal · Positive EV Passed'
+            : edgeTier === 'MODERATE_EDGE'
+              ? 'Recommended Signal · Positive Uniform Skew'
+              : 'Best Ranked Candidate · Low Edge (Near Uniform)';
 
       const confidencePct = candidate
         ? clamp(
-            candidate.modelAgreement * 55 +
-              clamp((prob - 0.1) / 0.08, 0, 1) * 45,
-            5,
-            95,
+            0.55 * prediction.confidenceScore +
+              0.45 *
+                (candidate.modelAgreement * 55 +
+                  clamp((prob - 0.095) / 0.08, 0, 1) * 45),
+            6,
+            98,
           )
         : 0;
+
+      const filterNote =
+        edgeTier === 'NO_TRADE'
+          ? prediction.gateReasons[0] ??
+            `Need at least ${minSampleSize} fresh ticks (${prediction.sampleSize} loaded).`
+          : edgeTier === 'STRONG_EDGE'
+            ? `Passed statistical & EV gates (Point EV ${(candidate!.expectedValuePoint * 100).toFixed(2)}% · Confidence ${prediction.confidenceScore.toFixed(1)}/100).`
+            : edgeTier === 'MODERATE_EDGE'
+              ? `Digit ${chosen} leads ensemble by +${(candidate!.edgeOverUniform * 100).toFixed(2)}% with ${(prediction.entropyWeight * 100).toFixed(0)}% entropy weight.`
+              : `High entropy / near-uniform dispersion (Confidence ${prediction.confidenceScore.toFixed(1)}/100, σ=${(prediction.recentFrequencyStdDev * 100).toFixed(2)}%); weighted down to avoid low-edge signals.`;
 
       return {
         strategy,
         strategyLabel: 'Matches',
-        headline: passesSelected ? `MATCH ${chosen}` : 'NO TRADE',
+        headline: matchInsufficient ? 'NO TRADE' : `MATCH ${chosen}`,
         advisoryLean: `MATCH ${chosen} (${(prob * 100).toFixed(1)}%)`,
-        isActionableSignal: passesSelected,
+        edgeTier,
+        statusLabel,
+        isActionableSignal,
         confidencePct,
+        confidenceScore: prediction.confidenceScore,
+        frequencyStdDev: prediction.recentFrequencyStdDev,
+        entropyWeight: prediction.entropyWeight,
         estimatedProbability: prob,
         baselineProbability: 0.1,
         confidenceInterval: ci,
@@ -233,11 +333,9 @@ export function evaluateDashboardStrategy(
         sampleSize: prediction.sampleSize,
         targetDigit: chosen,
         rationale: candidate
-          ? `Ensemble posterior ${(prob * 100).toFixed(2)}% vs ${(prediction.breakevenProbability * 100).toFixed(2)}% break-even · Point EV ${(candidate.expectedValuePoint * 100).toFixed(2)}%`
+          ? `Ensemble ${(prob * 100).toFixed(2)}% vs 10.00% baseline · Confidence ${prediction.confidenceScore.toFixed(1)}/100 (σ=${(prediction.recentFrequencyStdDev * 100).toFixed(2)}%)`
           : 'Waiting for sufficient tick history.',
-        filterNote: passesSelected
-          ? `Passed all ${prediction.filterChecks.length} statistical & EV gates.`
-          : prediction.gateReasons[0] ?? 'Selected digit EV/gates did not clear threshold.',
+        filterNote,
         generatedAt: now,
       };
     }
@@ -262,19 +360,52 @@ export function evaluateDashboardStrategy(
               Math.max(0, n - digitCount),
               Math.max(1, n),
             );
-      const isSig = !insufficient && signal.mode === 'DIFFERS' && signal.hasSignal;
+
       const score = candidate?.analyticalScore ?? 0;
       const digitZ = frequency.digits[chosen]?.zScore ?? 0;
       const empDiffersP =
         n > 0 ? Math.min(1, Math.max(0.0001, Math.exp(-0.5 * digitZ * digitZ))) : 1;
 
+      const strictSig = !insufficient && signal.mode === 'DIFFERS' && signal.hasSignal;
+      const moderateSig =
+        !insufficient &&
+        !strictSig &&
+        differsProb >= 0.903 &&
+        prediction.entropyWeight >= 0.25;
+      const edgeTier: SignalEdgeTier = insufficient
+        ? 'NO_TRADE'
+        : strictSig
+          ? 'STRONG_EDGE'
+          : moderateSig
+            ? 'MODERATE_EDGE'
+            : 'LOW_EDGE';
+      const isSig = edgeTier === 'STRONG_EDGE' || edgeTier === 'MODERATE_EDGE';
+
       return {
         strategy,
         strategyLabel: 'Differs',
-        headline: isSig ? `DIFFERS ${chosen}` : 'NO TRADE',
+        headline: insufficient ? 'NO TRADE' : `DIFFERS ${chosen}`,
         advisoryLean: `DIFFERS ${chosen} (${(differsProb * 100).toFixed(1)}%)`,
+        edgeTier,
+        statusLabel: insufficient
+          ? isStale
+            ? 'Feed Stale — Signal Paused'
+            : `Collecting Minimum Sample (${n}/${minSampleSize}t)`
+          : edgeTier === 'STRONG_EDGE'
+            ? 'Recommended Signal · Evidence Threshold Passed'
+            : edgeTier === 'MODERATE_EDGE'
+              ? 'Recommended Signal · Positive Avoidance Skew'
+              : 'Best Ranked Candidate · Low Edge (Near Uniform)',
         isActionableSignal: isSig,
-        confidencePct: clamp(score, 0, 99),
+        confidencePct: clamp(
+          0.5 * prediction.confidenceScore +
+            0.5 * Math.max(score, differsProb * 100 - 15),
+          8,
+          98,
+        ),
+        confidenceScore: prediction.confidenceScore,
+        frequencyStdDev: prediction.recentFrequencyStdDev,
+        entropyWeight: prediction.entropyWeight,
         estimatedProbability: differsProb,
         baselineProbability: 0.9,
         confidenceInterval: ci,
@@ -282,9 +413,13 @@ export function evaluateDashboardStrategy(
         sampleSize: n,
         targetDigit: chosen,
         rationale: `Avoidance probability ${(differsProb * 100).toFixed(2)}% vs 90.00% uniform baseline (score ${score.toFixed(1)}/100).`,
-        filterNote: isSig
-          ? 'Evidence score passed configured significance threshold.'
-          : signal.noSignalReason ?? 'Avoidance edge falls within normal random variation.',
+        filterNote: insufficient
+          ? signal.noSignalReason ?? `Need at least ${minSampleSize} fresh ticks (${n} loaded).`
+          : edgeTier === 'STRONG_EDGE'
+            ? 'Evidence score passed configured significance threshold.'
+            : edgeTier === 'MODERATE_EDGE'
+              ? `Digit ${chosen} under-represented vs 10% uniform rate; avoidance probability elevated.`
+              : 'Avoidance edge is close to 90.0% theoretical baseline; normal random variation applies.',
         generatedAt: now,
       };
     }
@@ -294,16 +429,32 @@ export function evaluateDashboardStrategy(
       const evenStats = smoothedBinaryStats(patterns.evenCount, n, 0.5);
       const pickOdd = oddStats.posterior >= evenStats.posterior;
       const active = pickOdd ? oddStats : evenStats;
-      const isSig = !insufficient && active.pValue < 0.05;
+      const edge = classifyBinaryEdge(
+        insufficient,
+        active.pValue,
+        active.posterior,
+        0.5,
+        prediction.entropyWeight,
+      );
       const streak = patterns.currentOddEvenStreak;
+      const label = pickOdd ? 'ODD' : 'EVEN';
 
       return {
         strategy,
         strategyLabel: 'Even/Odd',
-        headline: isSig ? (pickOdd ? 'ODD' : 'EVEN') : 'NO TRADE',
-        advisoryLean: `${pickOdd ? 'ODD' : 'EVEN'} (${(active.posterior * 100).toFixed(1)}%)`,
-        isActionableSignal: isSig,
-        confidencePct: clamp(active.posterior * 100, 10, 95),
+        headline: insufficient ? 'NO TRADE' : label,
+        advisoryLean: `${label} (${(active.posterior * 100).toFixed(1)}%)`,
+        edgeTier: edge.edgeTier,
+        statusLabel: edge.statusLabel,
+        isActionableSignal: edge.isActionable,
+        confidencePct: clamp(
+          0.4 * prediction.confidenceScore + 0.6 * (active.posterior * 100),
+          10,
+          95,
+        ),
+        confidenceScore: prediction.confidenceScore,
+        frequencyStdDev: prediction.recentFrequencyStdDev,
+        entropyWeight: prediction.entropyWeight,
         estimatedProbability: active.posterior,
         baselineProbability: 0.5,
         confidenceInterval: active.ci,
@@ -311,17 +462,18 @@ export function evaluateDashboardStrategy(
         sampleSize: n,
         targetDigit: null,
         rationale: `Odd ${patterns.oddCount} vs Even ${patterns.evenCount} (${n} ticks) · Current streak: ${streak.parity ?? '—'} x${streak.length}`,
-        filterNote: isSig
-          ? `Parity imbalance significant (p=${active.pValue.toFixed(4)} < 0.05).`
-          : insufficient
-            ? `Need at least ${minSampleSize} fresh ticks (${n} loaded).`
-            : `Parity p=${active.pValue.toFixed(3)} is not statistically significant (< 0.05 required).`,
+        filterNote: insufficient
+          ? `Need at least ${minSampleSize} fresh ticks (${n} loaded).`
+          : edge.edgeTier === 'STRONG_EDGE'
+            ? `Parity imbalance significant (p=${active.pValue.toFixed(4)} < 0.05).`
+            : edge.edgeTier === 'MODERATE_EDGE'
+              ? `${label} leads empirical parity at ${(active.posterior * 100).toFixed(1)}% (p=${active.pValue.toFixed(3)}).`
+              : `Parity p=${active.pValue.toFixed(3)} is near 50/50 baseline; treat as low-edge research lean.`,
         generatedAt: now,
       };
     }
 
     case 'OVER_UNDER': {
-      // If user explicitly picked a digit 0..9, allow Over d vs Under d; if AUTO_BEST use standard 5-9 vs 0-4
       const barrier = targetDigit === 'AUTO_BEST' ? 4 : targetDigit;
       let overCount = 0;
       let underCount = 0;
@@ -344,7 +496,13 @@ export function evaluateDashboardStrategy(
       const pickOver = overEdge >= underEdge;
       const active = pickOver ? overS : underS;
       const activeBase = pickOver ? overBase : underBase;
-      const isSig = !insufficient && active.pValue < 0.05 && active.posterior > activeBase;
+      const edge = classifyBinaryEdge(
+        insufficient,
+        active.pValue,
+        active.posterior,
+        activeBase,
+        prediction.entropyWeight,
+      );
       const label =
         targetDigit === 'AUTO_BEST'
           ? pickOver
@@ -357,10 +515,19 @@ export function evaluateDashboardStrategy(
       return {
         strategy,
         strategyLabel: 'Over/Under',
-        headline: isSig ? label : 'NO TRADE',
+        headline: insufficient ? 'NO TRADE' : label,
         advisoryLean: `${label} (${(active.posterior * 100).toFixed(1)}%)`,
-        isActionableSignal: isSig,
-        confidencePct: clamp(active.posterior * 100, 10, 95),
+        edgeTier: edge.edgeTier,
+        statusLabel: edge.statusLabel,
+        isActionableSignal: edge.isActionable,
+        confidencePct: clamp(
+          0.4 * prediction.confidenceScore + 0.6 * (active.posterior * 100),
+          10,
+          95,
+        ),
+        confidenceScore: prediction.confidenceScore,
+        frequencyStdDev: prediction.recentFrequencyStdDev,
+        entropyWeight: prediction.entropyWeight,
         estimatedProbability: active.posterior,
         baselineProbability: activeBase,
         confidenceInterval: active.ci,
@@ -368,11 +535,13 @@ export function evaluateDashboardStrategy(
         sampleSize: n,
         targetDigit: targetDigit === 'AUTO_BEST' ? null : barrier,
         rationale: `${label}: posterior ${(active.posterior * 100).toFixed(2)}% vs ${(activeBase * 100).toFixed(1)}% theoretical baseline (z=${active.zScore.toFixed(2)}).`,
-        filterNote: isSig
-          ? `Boundary skew significant at p=${active.pValue.toFixed(4)}.`
-          : insufficient
-            ? `Need at least ${minSampleSize} fresh ticks (${n} loaded).`
-            : `Over/Under distribution is near uniform baseline (p=${active.pValue.toFixed(3)}).`,
+        filterNote: insufficient
+          ? `Need at least ${minSampleSize} fresh ticks (${n} loaded).`
+          : edge.edgeTier === 'STRONG_EDGE'
+            ? `Boundary skew significant at p=${active.pValue.toFixed(4)}.`
+            : edge.edgeTier === 'MODERATE_EDGE'
+              ? `${label} shows positive empirical skew over ${(activeBase * 100).toFixed(1)}% baseline (p=${active.pValue.toFixed(3)}).`
+              : `Over/Under distribution is near uniform baseline (p=${active.pValue.toFixed(3)}).`,
         generatedAt: now,
       };
     }
@@ -390,15 +559,32 @@ export function evaluateDashboardStrategy(
       const fallS = smoothedBinaryStats(fallCount, trials, 0.5);
       const pickRise = riseS.posterior >= fallS.posterior;
       const active = pickRise ? riseS : fallS;
-      const isSig = !isStale && trials >= minSampleSize && active.pValue < 0.05;
+      const rfInsufficient = isStale || trials < minSampleSize;
+      const edge = classifyBinaryEdge(
+        rfInsufficient,
+        active.pValue,
+        active.posterior,
+        0.5,
+        prediction.entropyWeight,
+      );
+      const label = pickRise ? 'RISE' : 'FALL';
 
       return {
         strategy,
         strategyLabel: 'Rise/Fall',
-        headline: isSig ? (pickRise ? 'RISE' : 'FALL') : 'NO TRADE',
-        advisoryLean: `${pickRise ? 'RISE' : 'FALL'} (${(active.posterior * 100).toFixed(1)}%)`,
-        isActionableSignal: isSig,
-        confidencePct: clamp(active.posterior * 100, 10, 95),
+        headline: rfInsufficient ? 'NO TRADE' : label,
+        advisoryLean: `${label} (${(active.posterior * 100).toFixed(1)}%)`,
+        edgeTier: edge.edgeTier,
+        statusLabel: edge.statusLabel,
+        isActionableSignal: edge.isActionable,
+        confidencePct: clamp(
+          0.4 * prediction.confidenceScore + 0.6 * (active.posterior * 100),
+          10,
+          95,
+        ),
+        confidenceScore: prediction.confidenceScore,
+        frequencyStdDev: prediction.recentFrequencyStdDev,
+        entropyWeight: prediction.entropyWeight,
         estimatedProbability: active.posterior,
         baselineProbability: 0.5,
         confidenceInterval: active.ci,
@@ -406,11 +592,13 @@ export function evaluateDashboardStrategy(
         sampleSize: trials,
         targetDigit: null,
         rationale: `Spot moves: ${riseCount} Rise / ${fallCount} Fall (${trials} non-flat transitions).`,
-        filterNote: isSig
-          ? `Directional drift significant (p=${active.pValue.toFixed(4)} < 0.05).`
-          : trials < minSampleSize
-            ? `Need ${minSampleSize} directional transitions (${trials} available).`
-            : `Tick-to-tick spot moves match 50/50 random walk (p=${active.pValue.toFixed(3)}).`,
+        filterNote: rfInsufficient
+          ? `Need ${minSampleSize} fresh directional transitions (${trials} available).`
+          : edge.edgeTier === 'STRONG_EDGE'
+            ? `Directional drift significant (p=${active.pValue.toFixed(4)} < 0.05).`
+            : edge.edgeTier === 'MODERATE_EDGE'
+              ? `${label} drift exceeds 50% baseline at ${(active.posterior * 100).toFixed(1)}% (p=${active.pValue.toFixed(3)}).`
+              : `Tick-to-tick spot moves match 50/50 random walk (p=${active.pValue.toFixed(3)}).`,
         generatedAt: now,
       };
     }
@@ -420,16 +608,32 @@ export function evaluateDashboardStrategy(
       const lowS = smoothedBinaryStats(patterns.lowCount, n, 0.5);
       const pickHigh = highS.posterior >= lowS.posterior;
       const active = pickHigh ? highS : lowS;
-      const isSig = !insufficient && active.pValue < 0.05;
+      const edge = classifyBinaryEdge(
+        insufficient,
+        active.pValue,
+        active.posterior,
+        0.5,
+        prediction.entropyWeight,
+      );
       const streak = patterns.currentHighLowStreak;
+      const label = pickHigh ? 'HIGH (5-9)' : 'LOW (0-4)';
 
       return {
         strategy,
         strategyLabel: 'High/Low',
-        headline: isSig ? (pickHigh ? 'HIGH (5-9)' : 'LOW (0-4)') : 'NO TRADE',
+        headline: insufficient ? 'NO TRADE' : label,
         advisoryLean: `${pickHigh ? 'HIGH 5-9' : 'LOW 0-4'} (${(active.posterior * 100).toFixed(1)}%)`,
-        isActionableSignal: isSig,
-        confidencePct: clamp(active.posterior * 100, 10, 95),
+        edgeTier: edge.edgeTier,
+        statusLabel: edge.statusLabel,
+        isActionableSignal: edge.isActionable,
+        confidencePct: clamp(
+          0.4 * prediction.confidenceScore + 0.6 * (active.posterior * 100),
+          10,
+          95,
+        ),
+        confidenceScore: prediction.confidenceScore,
+        frequencyStdDev: prediction.recentFrequencyStdDev,
+        entropyWeight: prediction.entropyWeight,
         estimatedProbability: active.posterior,
         baselineProbability: 0.5,
         confidenceInterval: active.ci,
@@ -437,17 +641,18 @@ export function evaluateDashboardStrategy(
         sampleSize: n,
         targetDigit: null,
         rationale: `High (5-9): ${patterns.highCount} vs Low (0-4): ${patterns.lowCount} · Streak: ${streak.band ?? '—'} x${streak.length}`,
-        filterNote: isSig
-          ? `High/Low digit band skew significant (p=${active.pValue.toFixed(4)}).`
-          : insufficient
-            ? `Need at least ${minSampleSize} fresh ticks (${n} loaded).`
-            : `Band balance within 95% random expectation (p=${active.pValue.toFixed(3)}).`,
+        filterNote: insufficient
+          ? `Need at least ${minSampleSize} fresh ticks (${n} loaded).`
+          : edge.edgeTier === 'STRONG_EDGE'
+            ? `High/Low digit band skew significant (p=${active.pValue.toFixed(4)}).`
+            : edge.edgeTier === 'MODERATE_EDGE'
+              ? `${label} band leads empirical split at ${(active.posterior * 100).toFixed(1)}% (p=${active.pValue.toFixed(3)}).`
+              : `Band balance within random expectation (p=${active.pValue.toFixed(3)}).`,
         generatedAt: now,
       };
     }
 
     case 'TOUCH_NO_TOUCH': {
-      // Empirical 5-tick horizon: does resolvedDigit appear within next 5 ticks?
       const horizon = 5;
       let touchHits = 0;
       const windows = Math.max(0, n - horizon);
@@ -475,17 +680,32 @@ export function evaluateDashboardStrategy(
       const pickTouch = touchEdge >= noTouchEdge;
       const active = pickTouch ? touchS : noTouchS;
       const activeBase = pickTouch ? touchBase : noTouchBase;
-      const isSig = !insufficient && windows >= 25 && active.pValue < 0.05;
+      const tntInsufficient = insufficient || windows < 25;
+      const edge = classifyBinaryEdge(
+        tntInsufficient,
+        active.pValue,
+        active.posterior,
+        activeBase,
+        prediction.entropyWeight,
+      );
+      const label = `${pickTouch ? 'TOUCH' : 'NO TOUCH'} D${resolvedDigit}`;
 
       return {
         strategy,
         strategyLabel: 'Touch/No Touch',
-        headline: isSig
-          ? `${pickTouch ? 'TOUCH' : 'NO TOUCH'} D${resolvedDigit}`
-          : 'NO TRADE',
-        advisoryLean: `${pickTouch ? 'TOUCH' : 'NO TOUCH'} D${resolvedDigit} (${(active.posterior * 100).toFixed(1)}%)`,
-        isActionableSignal: isSig,
-        confidencePct: clamp(active.posterior * 100, 10, 95),
+        headline: tntInsufficient ? 'NO TRADE' : label,
+        advisoryLean: `${label} (${(active.posterior * 100).toFixed(1)}%)`,
+        edgeTier: edge.edgeTier,
+        statusLabel: edge.statusLabel,
+        isActionableSignal: edge.isActionable,
+        confidencePct: clamp(
+          0.4 * prediction.confidenceScore + 0.6 * (active.posterior * 100),
+          10,
+          95,
+        ),
+        confidenceScore: prediction.confidenceScore,
+        frequencyStdDev: prediction.recentFrequencyStdDev,
+        entropyWeight: prediction.entropyWeight,
         estimatedProbability: active.posterior,
         baselineProbability: activeBase,
         confidenceInterval: active.ci,
@@ -493,15 +713,18 @@ export function evaluateDashboardStrategy(
         sampleSize: windows,
         targetDigit: resolvedDigit,
         rationale: `5-tick horizon for Digit ${resolvedDigit}: ${touchHits}/${windows} touch windows vs ${(touchBase * 100).toFixed(1)}% random baseline.`,
-        filterNote: isSig
-          ? `5-tick touch rate departs from theoretical (p=${active.pValue.toFixed(4)}).`
-          : `5-tick touch frequency aligns with binomial expectation (p=${active.pValue.toFixed(3)}).`,
+        filterNote: tntInsufficient
+          ? `Need at least ${Math.max(minSampleSize, 30)} fresh ticks (${n} loaded).`
+          : edge.edgeTier === 'STRONG_EDGE'
+            ? `5-tick touch rate departs from theoretical (p=${active.pValue.toFixed(4)}).`
+            : edge.edgeTier === 'MODERATE_EDGE'
+              ? `${label} shows empirical horizon skew (p=${active.pValue.toFixed(3)}).`
+              : `5-tick touch frequency aligns with binomial expectation (p=${active.pValue.toFixed(3)}).`,
         generatedAt: now,
       };
     }
 
     case 'ASIAN_BARRIER': {
-      // 5-tick Asian rolling average comparison: spot[i] > mean(spot[i-4..i])
       const slice = ticks.slice(-Math.max(25, Math.min(ticks.length, 500)));
       let aboveCount = 0;
       let belowCount = 0;
@@ -521,15 +744,32 @@ export function evaluateDashboardStrategy(
       const downS = smoothedBinaryStats(belowCount, trials, 0.5);
       const pickUp = upS.posterior >= downS.posterior;
       const active = pickUp ? upS : downS;
-      const isSig = !isStale && trials >= minSampleSize && active.pValue < 0.05;
+      const asianInsufficient = isStale || trials < minSampleSize;
+      const edge = classifyBinaryEdge(
+        asianInsufficient,
+        active.pValue,
+        active.posterior,
+        0.5,
+        prediction.entropyWeight,
+      );
+      const label = pickUp ? 'ASIAN UP' : 'ASIAN DOWN';
 
       return {
         strategy,
         strategyLabel: 'Asian/Barrier',
-        headline: isSig ? (pickUp ? 'ASIAN UP' : 'ASIAN DOWN') : 'NO TRADE',
-        advisoryLean: `${pickUp ? 'ASIAN UP' : 'ASIAN DOWN'} (${(active.posterior * 100).toFixed(1)}%)`,
-        isActionableSignal: isSig,
-        confidencePct: clamp(active.posterior * 100, 10, 95),
+        headline: asianInsufficient ? 'NO TRADE' : label,
+        advisoryLean: `${label} (${(active.posterior * 100).toFixed(1)}%)`,
+        edgeTier: edge.edgeTier,
+        statusLabel: edge.statusLabel,
+        isActionableSignal: edge.isActionable,
+        confidencePct: clamp(
+          0.4 * prediction.confidenceScore + 0.6 * (active.posterior * 100),
+          10,
+          95,
+        ),
+        confidenceScore: prediction.confidenceScore,
+        frequencyStdDev: prediction.recentFrequencyStdDev,
+        entropyWeight: prediction.entropyWeight,
         estimatedProbability: active.posterior,
         baselineProbability: 0.5,
         confidenceInterval: active.ci,
@@ -537,9 +777,13 @@ export function evaluateDashboardStrategy(
         sampleSize: trials,
         targetDigit: null,
         rationale: `5-tick Asian mean comparisons: ${aboveCount} above average vs ${belowCount} below average.`,
-        filterNote: isSig
-          ? `Spot vs 5-tick Asian mean shows directional drift (p=${active.pValue.toFixed(4)}).`
-          : `Spot vs 5-tick Asian mean is consistent with symmetric drift (p=${active.pValue.toFixed(3)}).`,
+        filterNote: asianInsufficient
+          ? `Need ${minSampleSize} fresh Asian barrier trials (${trials} available).`
+          : edge.edgeTier === 'STRONG_EDGE'
+            ? `Spot vs 5-tick Asian mean shows directional drift (p=${active.pValue.toFixed(4)}).`
+            : edge.edgeTier === 'MODERATE_EDGE'
+              ? `${label} shows empirical skew above 50% baseline (p=${active.pValue.toFixed(3)}).`
+              : `Spot vs 5-tick Asian mean is consistent with symmetric drift (p=${active.pValue.toFixed(3)}).`,
         generatedAt: now,
       };
     }

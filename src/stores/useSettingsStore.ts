@@ -5,7 +5,7 @@ import {
   DEFAULT_SIGNAL_THRESHOLDS,
   DEFAULT_SIGNAL_WEIGHTS,
 } from '../config/defaults';
-import { DEFAULT_LEGACY_APP_ID, type AnalysisWindow } from '../config/markets';
+import { type AnalysisWindow } from '../config/markets';
 import type { SimulationConfig } from '../services/simulation/simulationEngine';
 import type { ApiProtocolAdapter } from '../types/market';
 import type {
@@ -15,9 +15,37 @@ import type {
   SignalWeights,
 } from '../types/quant';
 
+export type ThemeMode = 'deep-space' | 'high-contrast';
+
+export const THEME_STORAGE_KEY = 'deriv-quant-theme';
+
+function readInitialThemeMode(): ThemeMode {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'high-contrast' || saved === 'deep-space') {
+        return saved;
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted frames
+  }
+  return 'deep-space';
+}
+
+function persistThemeMode(mode: ThemeMode): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(THEME_STORAGE_KEY, mode);
+    }
+  } catch {
+    // Ignore storage access errors in restricted frames
+  }
+}
+
 interface SettingsState {
+  themeMode: ThemeMode;
   adapter: ApiProtocolAdapter;
-  legacyAppId: string;
   sampleWindow: AnalysisWindow;
   maxBufferSize: number;
   staleThresholdMs: number;
@@ -29,8 +57,9 @@ interface SettingsState {
   scannerIntervalSec: number;
   simulationConfig: SimulationConfig;
 
+  setThemeMode: (mode: ThemeMode) => void;
+  toggleThemeMode: () => void;
   setAdapter: (adapter: ApiProtocolAdapter) => void;
-  setLegacyAppId: (appId: string) => void;
   setSampleWindow: (windowSize: AnalysisWindow) => void;
   setMaxBufferSize: (size: number) => void;
   setStaleThresholdMs: (ms: number) => void;
@@ -45,8 +74,8 @@ interface SettingsState {
 }
 
 export const useSettingsStore = create<SettingsState>((set) => ({
+  themeMode: readInitialThemeMode(),
   adapter: 'v1-public',
-  legacyAppId: DEFAULT_LEGACY_APP_ID,
   sampleWindow: 200,
   maxBufferSize: DEFAULT_BUFFER_CONFIG.maxBufferSize,
   staleThresholdMs: DEFAULT_BUFFER_CONFIG.staleThresholdMs,
@@ -63,8 +92,18 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     tickIntervalMs: 1000,
   },
 
+  setThemeMode: (themeMode) => {
+    persistThemeMode(themeMode);
+    set({ themeMode });
+  },
+  toggleThemeMode: () =>
+    set((s) => {
+      const next: ThemeMode =
+        s.themeMode === 'deep-space' ? 'high-contrast' : 'deep-space';
+      persistThemeMode(next);
+      return { themeMode: next };
+    }),
   setAdapter: (adapter) => set({ adapter }),
-  setLegacyAppId: (legacyAppId) => set({ legacyAppId }),
   setSampleWindow: (sampleWindow) => set({ sampleWindow }),
   setMaxBufferSize: (maxBufferSize) => set({ maxBufferSize }),
   setStaleThresholdMs: (staleThresholdMs) => set({ staleThresholdMs }),

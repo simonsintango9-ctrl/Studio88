@@ -88,7 +88,7 @@ describe('Quantitative & Statistical Engines', () => {
     expect(pat.currentOddEvenStreak).toEqual({ parity: 'EVEN', length: 4 });
   });
 
-  it('validates chi-square p-value sensitivity on skewed distributions', () => {
+  it('validates chi-square p-value and Confidence Score sensitivity on skewed vs uniform distributions', () => {
     const skewed: Digit[] = [
       ...new Array<Digit>(40).fill(7),
       ...new Array<Digit>(60).fill(2),
@@ -97,7 +97,17 @@ describe('Quantitative & Statistical Engines', () => {
     expect(stats.chiSquare.significantAtAlpha).toBe(true);
     expect(stats.chiSquare.pValue).toBeLessThan(0.001);
     expect(stats.entropy.normalized).toBeLessThan(0.4);
+    expect(stats.confidence.score).toBeGreaterThan(75);
+    expect(stats.confidence.entropyWeight).toBeCloseTo(1.0, 4);
+    expect(stats.confidence.isLowEdgeRegime).toBe(false);
+    expect(stats.confidence.frequencyStdDev).toBeGreaterThan(0.1);
     expect(chiSquarePValue(0, 9)).toBe(1);
+
+    const uniform: Digit[] = Array.from({ length: 100 }, (_, i) => (i % 10) as Digit);
+    const uniformStats = runStatisticalTests(uniform, 100, 0.05);
+    expect(uniformStats.confidence.score).toBe(0);
+    expect(uniformStats.confidence.entropyWeight).toBeCloseTo(0.15, 4);
+    expect(uniformStats.confidence.isLowEdgeRegime).toBe(true);
   });
 
   it('suppresses signals when feed is stale or data quality is low', () => {

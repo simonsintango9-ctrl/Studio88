@@ -7,11 +7,29 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+:root {
+  --bg-canvas: #f1f5f9;
+  --text-primary: #020617;
+  --scrollbar-track: #e2e8f0;
+  --scrollbar-thumb: #94a3b8;
+  --scrollbar-thumb-hover: #64748b;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-canvas: #060911;
+  --text-primary: #f1f5f9;
+  --scrollbar-track: #060911;
+  --scrollbar-thumb: #1e293b;
+  --scrollbar-thumb-hover: #334155;
+  color-scheme: dark;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #060911;
-    color: #f1f5f9;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
   }
 
   h1, h2, h3, .font-display {
@@ -23,20 +41,20 @@
   }
 }
 
-/* Custom sleek dark scrollbar */
+/* Custom sleek theme-aware scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #060911;
+  background: var(--scrollbar-track);
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: var(--scrollbar-thumb);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: var(--scrollbar-thumb-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlaskConical, Radio } from 'lucide-react';
+import { FlaskConical, Moon, Radio, Sun } from 'lucide-react';
 import { HistoricalBacktestView } from '../components/backtest/HistoricalBacktestView';
 import { DigitFrequencyChart } from '../components/charts/DigitFrequencyChart';
 import { UncertaintyNotice } from '../components/common/UncertaintyNotice';
 import { AdvancedAnalysisModule } from '../components/dashboard/AdvancedAnalysisModule';
+import { BestLiveMarketAnalyser } from '../components/dashboard/BestLiveMarketAnalyser';
 import { LivePriceHero } from '../components/dashboard/LivePriceHero';
 import { MarketSelectorModal } from '../components/dashboard/MarketSelectorModal';
 import { SignalCommandDeck } from '../components/dashboard/SignalCommandDeck';
@@ -48,6 +49,8 @@ export function TerminalWorkspace() {
   const thresholds = useSettingsStore((s) => s.thresholds);
   const updateThresholds = useSettingsStore((s) => s.updateThresholds);
   const scannerAutoEnabled = useSettingsStore((s) => s.scannerAutoEnabled);
+  const themeMode = useSettingsStore((s) => s.themeMode);
+  const setThemeMode = useSettingsStore((s) => s.setThemeMode);
 
   const tickCountdown = useScannerStore((s) => s.tickCountdown);
 
@@ -127,6 +130,18 @@ export function TerminalWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Activate scanner streams automatically and run early scan for Best Live Market Analyser
+  useEffect(() => {
+    if (feedMode === 'SIMULATION' || diagnostics.status === 'CONNECTED') {
+      useScannerStore.getState().activateScannerStreams();
+      useScannerStore.getState().runScan();
+      const warmupTimer = setTimeout(() => {
+        useScannerStore.getState().runScan();
+      }, 1500);
+      return () => clearTimeout(warmupTimer);
+    }
+  }, [feedMode, diagnostics.status]);
+
   // Scanner 1s countdown loop (does not delay tick processing)
   useEffect(() => {
     if (!scannerAutoEnabled) return;
@@ -135,6 +150,14 @@ export function TerminalWorkspace() {
     }, 1000);
     return () => clearInterval(id);
   }, [scannerAutoEnabled, tickCountdown]);
+
+  const connectionError =
+    feedMode === 'LIVE' &&
+    (diagnostics.status === 'ERROR' ||
+      (diagnostics.status !== 'CONNECTED' && diagnostics.errors.length > 0))
+      ? diagnostics.errors[0]?.message ??
+        'Public WebSocket connection encountered an error.'
+      : null;
 
   const handleToggleConnection = () => {
     if (feedMode !== 'LIVE') return;
@@ -167,7 +190,7 @@ export function TerminalWorkspace() {
   const catalog = feedMode === 'LIVE' ? liveSymbols : simSymbols;
 
   return (
-    <div className="min-h-screen bg-[#060911] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-slate-100 dark:bg-[#060911] text-slate-950 dark:text-slate-100 flex flex-col transition-colors">
       <TopBar
         activeView={activeView}
         onSelectView={setActiveView}
@@ -177,17 +200,17 @@ export function TerminalWorkspace() {
       />
 
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-6">
-        {/* Workspace Feed Mode Bar (below header per Top Bar Contract) */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex p-1 rounded-lg bg-[#0D1322] border border-slate-800">
+        {/* Workspace Feed Mode & Theme Bar (below header per Top Bar Contract) */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-4 border-b border-slate-300 dark:border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex p-1 rounded-lg bg-white dark:bg-[#0D1322] border border-slate-300 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setFeedMode('LIVE')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   feedMode === 'LIVE'
-                    ? 'bg-cyan-500/20 text-cyan-300'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-cyan-700 text-white dark:bg-cyan-500/20 dark:text-cyan-300 font-semibold'
+                    : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
                 }`}
               >
                 <Radio className="w-3.5 h-3.5" />
@@ -196,10 +219,10 @@ export function TerminalWorkspace() {
               <button
                 type="button"
                 onClick={() => setFeedMode('SIMULATION')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   feedMode === 'SIMULATION'
-                    ? 'bg-amber-500/20 text-amber-300'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-amber-600 text-white dark:bg-amber-500/20 dark:text-amber-300 font-semibold'
+                    : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
                 }`}
               >
                 <FlaskConical className="w-3.5 h-3.5" />
@@ -207,7 +230,41 @@ export function TerminalWorkspace() {
               </button>
             </div>
 
-            <span className="text-xs text-slate-400 hidden md:inline font-mono">
+            {/* User-Controlled Theme Toggle: Deep Space vs High Contrast */}
+            <div
+              role="group"
+              aria-label="Theme contrast mode"
+              className="inline-flex p-1 rounded-lg bg-white dark:bg-[#0D1322] border border-slate-300 dark:border-slate-800"
+            >
+              <button
+                type="button"
+                aria-pressed={themeMode === 'deep-space'}
+                onClick={() => setThemeMode('deep-space')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  themeMode === 'deep-space'
+                    ? 'bg-slate-900 text-slate-100 dark:bg-slate-800 dark:text-cyan-300 font-semibold'
+                    : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                Deep Space
+              </button>
+              <button
+                type="button"
+                aria-pressed={themeMode === 'high-contrast'}
+                onClick={() => setThemeMode('high-contrast')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  themeMode === 'high-contrast'
+                    ? 'bg-slate-950 text-white font-semibold'
+                    : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                High Contrast
+              </button>
+            </div>
+
+            <span className="text-xs text-slate-600 dark:text-slate-400 hidden 2xl:inline font-mono">
               {feedMode === 'LIVE'
                 ? `${diagnostics.adapter} · ${diagnostics.endpointUrl}`
                 : 'Isolated synthetic generator (not real Deriv ticks)'}
@@ -221,7 +278,7 @@ export function TerminalWorkspace() {
         {feedMode === 'SIMULATION' && (
           <div
             role="status"
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-200"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 rounded-lg border border-amber-500 dark:border-amber-500/40 bg-amber-100 dark:bg-amber-500/10 text-xs text-amber-950 dark:text-amber-200"
           >
             <div>
               <strong className="font-semibold">SIMULATION MODE ACTIVE:</strong>{' '}
@@ -230,7 +287,7 @@ export function TerminalWorkspace() {
             <button
               type="button"
               onClick={() => setFeedMode('LIVE')}
-              className="px-3 py-1 rounded bg-amber-400 text-slate-950 font-semibold hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+              className="px-3 py-1 rounded bg-amber-600 dark:bg-amber-400 text-white dark:text-slate-950 font-semibold hover:bg-amber-700 dark:hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
             >
               Switch to Live Feed
             </button>
@@ -247,9 +304,15 @@ export function TerminalWorkspace() {
                   symbol={selectedSymbol}
                   marketMeta={activeMarketMeta}
                   latestTick={latestTick}
+                  tickCount={validDigits.length}
+                  bufferedTickCount={ticks.length}
                   sampleWindow={sampleWindow}
+                  onSelectWindow={setSampleWindow}
                   feedMode={feedMode}
                   connectionStatus={diagnostics.status}
+                  connectionError={connectionError}
+                  latencyMs={diagnostics.latencyMs}
+                  reconnectAttempt={diagnostics.reconnectAttempt}
                   onToggleConnection={handleToggleConnection}
                   onOpenMarketModal={() => setMarketModalOpen(true)}
                   activeStrategy={activeStrategy}
@@ -280,11 +343,18 @@ export function TerminalWorkspace() {
                   precisionWarnings={precisionWarnings}
                   feedMode={feedMode}
                   maxBufferSize={maxBufferSize}
+                  connectionError={connectionError}
                 />
 
                 <DigitFrequencyChart frequency={frequency} />
               </div>
             </div>
+
+            <BestLiveMarketAnalyser
+              selectedSymbol={selectedSymbol}
+              onSelectMarket={selectMarket}
+              onOpenScannerTab={() => setActiveView('scanner')}
+            />
 
             <AdvancedAnalysisModule
               symbol={selectedSymbol}
@@ -330,7 +400,7 @@ export function TerminalWorkspace() {
         {activeView === 'settings' && <SettingsView />}
       </main>
 
-      <footer className="border-t border-slate-900 py-5 px-4 sm:px-6 text-xs text-slate-500">
+      <footer className="border-t border-slate-300 dark:border-slate-900 py-5 px-4 sm:px-6 text-xs text-slate-600 dark:text-slate-500">
         <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
           <span>
             DERIV QUANT AI — Digit Intelligence & Quantitative Research Terminal

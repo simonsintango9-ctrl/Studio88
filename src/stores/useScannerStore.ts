@@ -2,13 +2,16 @@ import { create } from 'zustand';
 import { DEFAULT_SCANNER_CONFIG } from '../config/defaults';
 import { ALL_PREFERRED_SYMBOLS } from '../config/markets';
 import { analyzeDigitFrequencies } from '../engines/frequencyEngine';
+import { runMatchesPredictionEngine } from '../engines/predictionEngine';
 import { generateAnalyticalSignal } from '../engines/signalEngine';
+import { runStatisticalTests } from '../engines/statisticalTests';
 import type {
   Digit,
   ScannerMarketEntry,
   ScanSnapshot,
 } from '../types/quant';
 import { useMarketStore } from './useMarketStore';
+import { usePredictionStore } from './usePredictionStore';
 import { useSettingsStore } from './useSettingsStore';
 
 interface ScannerState {
@@ -114,6 +117,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     set({ isScanning: true });
     const marketStore = useMarketStore.getState();
     const settings = useSettingsStore.getState();
+    const predictionStore = usePredictionStore.getState();
     const { feedMode, liveSymbols, simSymbols, liveTicksBySymbol, simTicksBySymbol } =
       marketStore;
 
@@ -146,6 +150,26 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         symbol,
         settings.sampleWindow,
       );
+      const stats = runStatisticalTests(
+        validDigits,
+        settings.sampleWindow,
+        settings.thresholds.significanceAlpha,
+      );
+      const pred = runMatchesPredictionEngine({
+        symbol,
+        digits: validDigits.slice(-500),
+        latestEpoch: lastTick?.epoch ?? null,
+        payoutMultiplier: predictionStore.payoutMultiplier,
+        minSampleSize: settings.thresholds.minSampleSize,
+        dataQualityRatio: qualityRatio,
+        isStale,
+        bayesianPriorWeight: predictionStore.filterConfig.bayesianPriorWeight,
+        minModelAgreement: predictionStore.filterConfig.minModelAgreement,
+        maxNormalizedEntropy: predictionStore.filterConfig.maxNormalizedEntropy,
+        requireChiSquareSignificant: predictionStore.filterConfig.requireChiSquareSignificant,
+        requirePositiveLowerBoundEv: predictionStore.filterConfig.requirePositiveLowerBoundEv,
+        minExpectedValueEdge: predictionStore.filterConfig.minExpectedValueEdge,
+      });
 
       const matchesSig = generateAnalyticalSignal({
         symbol,
@@ -200,12 +224,47 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         }
       }
 
-      const rankScore = topSignal
+      const confidenceScore = stats.confidence.score;
+      const baseSignalStrength = topSignal
         ? topSignal.analyticalScore
         : Math.max(
             bestMatchesCandidate?.analyticalScore ?? 0,
             bestDiffersCandidate?.analyticalScore ?? 0,
-          ) * (hasSufficientData && !isStale ? 0.9 : 0.4);
+          ) * (hasSufficientData && !isStale ? 0.85 : 0.4);
+
+      const rankScore =
+        validDigits.length === 0
+          ? 0
+          : (0.55 * confidenceScore + 0.45 * baseSignalStrength) *
+            (isStale ? 0.35 : hasSufficientData ? 1.0 : 0.6);
+
+      const topMatchDigit = pred.topCandidate?.digit ?? bestMatchesCandidate?.digit;
+      const topDiffDigit = bestDiffersCandidate?.digit;
+
+      let bestStrategyLabel = 'MATCHES';
+      let recommendedAction = 'WAIT / COLLECTING';
+      if (isStale) {
+        bestStrategyLabel = 'PAUSED';
+        recommendedAction = 'STALE STREAM';
+      } else if (!hasSufficientData) {
+        bestStrategyLabel = 'WARMING UP';
+        recommendedAction = `${validDigits.length}/${settings.thresholds.minSampleSize} TICKS`;
+      } else if (pred.recommendation === 'SIGNAL' && pred.recommendedDigit !== null) {
+        bestStrategyLabel = 'MATCHES (STRONG EV)';
+        recommendedAction = `MATCH ${pred.recommendedDigit}`;
+      } else if (topSignal) {
+        bestStrategyLabel = topSignal.mode;
+        recommendedAction = `${topSignal.mode === 'MATCHES' ? 'MATCH' : 'DIFFERS'} ${topSignal.targetDigit}`;
+      } else if (!stats.confidence.isLowEdgeRegime && topMatchDigit !== undefined) {
+        bestStrategyLabel = 'MATCHES (LOW ENTROPY)';
+        recommendedAction = `MATCH ${topMatchDigit}`;
+      } else if (topDiffDigit !== undefined) {
+        bestStrategyLabel = 'DIFFERS (LEAN)';
+        recommendedAction = `DIFFERS ${topDiffDigit} (LOW EDGE)`;
+      } else if (topMatchDigit !== undefined) {
+        bestStrategyLabel = 'MATCHES (LEAN)';
+        recommendedAction = `MATCH ${topMatchDigit} (LOW EDGE)`;
+      }
 
       let statusNote = 'Active';
       if (ticks.length === 0) statusNote = 'Awaiting ticks';
@@ -213,7 +272,9 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       else if (!hasSufficientData)
         statusNote = `Collecting (${validDigits.length}/${settings.thresholds.minSampleSize})`;
       else if (topSignal) statusNote = `${topSignal.mode} Digit ${topSignal.targetDigit}`;
-      else statusNote = 'No statistical signal';
+      else if (!stats.confidence.isLowEdgeRegime)
+        statusNote = `Skewed (Conf ${confidenceScore.toFixed(0)})`;
+      else statusNote = 'Low-edge uniform';
 
       return {
         symbol,
@@ -226,6 +287,12 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         hasSufficientData,
         chiSquarePValue: validDigits.length >= 50 ? freq.chiSquarePValue : null,
         normalizedEntropy: validDigits.length > 0 ? freq.normalizedEntropy : null,
+        frequencyStdDev: validDigits.length >= 10 ? stats.confidence.frequencyStdDev : null,
+        entropyWeight: validDigits.length > 0 ? stats.confidence.entropyWeight : null,
+        confidenceScore,
+        isLowEdgeRegime: stats.confidence.isLowEdgeRegime,
+        bestStrategyLabel,
+        recommendedAction,
         bestMatchesCandidate,
         bestDiffersCandidate,
         topSignal,

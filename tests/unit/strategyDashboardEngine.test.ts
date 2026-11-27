@@ -12,6 +12,7 @@ import {
   evaluateDashboardStrategy,
   type DashboardStrategyId,
 } from '../../src/engines/strategyDashboardEngine';
+import { useSettingsStore } from '../../src/stores/useSettingsStore';
 import type { TickRecord } from '../../src/types/market';
 import type { Digit } from '../../src/types/quant';
 
@@ -120,6 +121,7 @@ describe('strategyDashboardEngine', () => {
       expect(res.confidencePct).toBeGreaterThanOrEqual(0);
       expect(res.confidencePct).toBeLessThanOrEqual(100);
       expect(res.headline.length).toBeGreaterThan(0);
+      expect(res.headline).not.toBe('NO TRADE');
     }
 
     const matchResult = evaluateDashboardStrategy({
@@ -137,6 +139,69 @@ describe('strategyDashboardEngine', () => {
     expect(matchResult.targetDigit).toBe(8);
     expect(matchResult.headline).toBe('MATCH 8');
     expect(matchResult.isActionableSignal).toBe(true);
+    expect(matchResult.edgeTier).toBe('STRONG_EDGE');
+  });
+
+  it('resolves top ranked candidate headline with honest edgeTier on fresh uniform samples', () => {
+    const digits: Digit[] = Array.from({ length: 200 }, (_, i) => (i % 10) as Digit);
+    const ticks = makeTicks(digits);
+    const frequency = analyzeDigitFrequencies(digits, '1HZ10V', 200);
+    const patterns = analyzeSequentialPatterns(digits, 200);
+    const prediction = runMatchesPredictionEngine({
+      symbol: '1HZ10V',
+      digits,
+      latestEpoch: ticks[ticks.length - 1].epoch,
+      payoutMultiplier: 8.9,
+      minSampleSize: 50,
+      dataQualityRatio: 1,
+      isStale: false,
+    });
+    const signal = generateAnalyticalSignal({
+      symbol: '1HZ10V',
+      digits,
+      windowSize: 200,
+      mode: 'MATCHES',
+      targetDigit: 'AUTO_BEST',
+      weights: DEFAULT_SIGNAL_WEIGHTS,
+      thresholds: DEFAULT_SIGNAL_THRESHOLDS,
+      dataQualityRatio: 1,
+      isStale: false,
+      source: 'LIVE',
+    });
+
+    const matchRes = evaluateDashboardStrategy({
+      strategy: 'MATCHES',
+      targetDigit: 'AUTO_BEST',
+      ticks,
+      digits,
+      frequency,
+      patterns,
+      signal,
+      prediction,
+      minSampleSize: 50,
+      isStale: false,
+    });
+
+    expect(matchRes.headline).toMatch(/^MATCH \d$/);
+    expect(matchRes.edgeTier).toBe('LOW_EDGE');
+    expect(matchRes.isActionableSignal).toBe(false);
+    expect(matchRes.statusLabel).not.toMatch(/Filtered Output/i);
+
+    const parityRes = evaluateDashboardStrategy({
+      strategy: 'EVEN_ODD',
+      targetDigit: 'AUTO_BEST',
+      ticks,
+      digits,
+      frequency,
+      patterns,
+      signal,
+      prediction,
+      minSampleSize: 50,
+      isStale: false,
+    });
+
+    expect(['EVEN', 'ODD']).toContain(parityRes.headline);
+    expect(parityRes.edgeTier).toBe('LOW_EDGE');
   });
 
   it('enforces NO TRADE when feed is stale or sample size is insufficient', () => {
@@ -183,6 +248,19 @@ describe('strategyDashboardEngine', () => {
     });
 
     expect(res.isActionableSignal).toBe(false);
+    expect(res.edgeTier).toBe('NO_TRADE');
     expect(res.headline).toBe('NO TRADE');
+  });
+
+  it('switches themeMode cleanly between deep-space and high-contrast', () => {
+    const store = useSettingsStore.getState();
+    store.setThemeMode('deep-space');
+    expect(useSettingsStore.getState().themeMode).toBe('deep-space');
+
+    store.toggleThemeMode();
+    expect(useSettingsStore.getState().themeMode).toBe('high-contrast');
+
+    store.toggleThemeMode();
+    expect(useSettingsStore.getState().themeMode).toBe('deep-space');
   });
 });

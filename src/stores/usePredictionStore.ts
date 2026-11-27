@@ -40,11 +40,11 @@ const MAX_RECORDED_PREDICTIONS = 250;
 export const usePredictionStore = create<PredictionStoreState>((set, get) => ({
   payoutMultiplier: 8.9,
   filterConfig: {
-    bayesianPriorWeight: 120,
+    bayesianPriorWeight: 80,
     minModelAgreement: 0.45,
     maxNormalizedEntropy: 1.0,
     requireChiSquareSignificant: false,
-    requirePositiveLowerBoundEv: true,
+    requirePositiveLowerBoundEv: false,
     minExpectedValueEdge: 0.0,
   },
   autoRecordOnTick: true,
