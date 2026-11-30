@@ -2,24 +2,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlaskConical, Moon, Radio, Sun } from 'lucide-react';
 import { HistoricalBacktestView } from '../components/backtest/HistoricalBacktestView';
 import { DigitFrequencyChart } from '../components/charts/DigitFrequencyChart';
+import { Last100DigitsBarChart } from '../components/charts/Last100DigitsBarChart';
 import { UncertaintyNotice } from '../components/common/UncertaintyNotice';
-import { AccountConnectionBar } from '../components/dashboard/AccountConnectionBar';
 import { AdvancedAnalysisModule } from '../components/dashboard/AdvancedAnalysisModule';
 import { BestLiveMarketAnalyser } from '../components/dashboard/BestLiveMarketAnalyser';
+import { DigitWheelTracker } from '../components/dashboard/DigitWheelTracker';
 import { LivePriceHero } from '../components/dashboard/LivePriceHero';
 import { MarketSelectorModal } from '../components/dashboard/MarketSelectorModal';
-import { SignalCommandDeck } from '../components/dashboard/SignalCommandDeck';
 import { SettingsView } from '../components/diagnostics/SettingsView';
 import { SystemDiagnosticsView } from '../components/diagnostics/SystemDiagnosticsView';
 import { TopBar, type ActiveNavView } from '../components/layout/TopBar';
 import { MultiMarketScanner } from '../components/scanner/MultiMarketScanner';
 import {
-  computeAutoPatternSummary,
   evaluateDashboardStrategy,
   type DashboardStrategyId,
 } from '../engines/strategyDashboardEngine';
 import { useQuantAnalysis } from '../hooks/useQuantAnalysis';
-import { useAccountStore } from '../stores/useAccountStore';
 import { useMarketStore } from '../stores/useMarketStore';
 import { usePredictionStore } from '../stores/usePredictionStore';
 import { useScannerStore } from '../stores/useScannerStore';
@@ -55,6 +53,7 @@ export function TerminalWorkspace() {
   const setThemeMode = useSettingsStore((s) => s.setThemeMode);
 
   const tickCountdown = useScannerStore((s) => s.tickCountdown);
+  const scannerEntries = useScannerStore((s) => s.entries);
 
   const [activeStrategy, setActiveStrategy] =
     useState<DashboardStrategyId>('MATCHES');
@@ -75,11 +74,6 @@ export function TerminalWorkspace() {
     signal,
     prediction,
   } = useQuantAnalysis();
-
-  const autoPatterns = useMemo(
-    () => computeAutoPatternSummary(ticks, frequency, patterns, prediction),
-    [ticks, frequency, patterns, prediction],
-  );
 
   const strategyResult = useMemo(
     () =>
@@ -109,6 +103,32 @@ export function TerminalWorkspace() {
     ],
   );
 
+  const { entryWindowsCount, avgConfidencePct } = useMemo(() => {
+    const skewedDigits = frequency.digits.filter(
+      (d) => d.percentage >= 12 || d.percentage <= 7,
+    ).length;
+    const activeScannerWindows = scannerEntries.filter(
+      (e) => !e.isStale && e.hasSufficientData && !e.isLowEdgeRegime,
+    ).length;
+    const windows = Math.max(skewedDigits, activeScannerWindows);
+
+    const activeScannerScores = scannerEntries
+      .filter((e) => e.hasSufficientData)
+      .map((e) => e.confidenceScore);
+    const scannerAvg =
+      activeScannerScores.length > 0
+        ? activeScannerScores.reduce((acc, v) => acc + v, 0) /
+          activeScannerScores.length
+        : strategyResult.confidencePct;
+
+    return {
+      entryWindowsCount: windows,
+      avgConfidencePct: Math.round(
+        Math.max(0, Math.min(100, (strategyResult.confidencePct + scannerAvg) / 2)),
+      ),
+    };
+  }, [frequency.digits, scannerEntries, strategyResult.confidencePct]);
+
   const latestContextRef = useRef({ latestTick, prediction, feedMode });
   latestContextRef.current = { latestTick, prediction, feedMode };
 
@@ -123,10 +143,9 @@ export function TerminalWorkspace() {
       .onTickReceived(ctx.latestTick, ctx.prediction, ctx.feedMode);
   }, [latestTickId]);
 
-  // Establish initial live WebSocket connection and load Deriv accounts once on mount
+  // Connect directly to public Deriv WebSocket stream on mount (no API token or App ID required)
   useEffect(() => {
     initializeLiveConnection();
-    void useAccountStore.getState().loadAccounts({ autoConnect: true });
     return () => {
       disconnectLiveConnection();
     };
@@ -193,7 +212,7 @@ export function TerminalWorkspace() {
   const catalog = feedMode === 'LIVE' ? liveSymbols : simSymbols;
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-[#060911] text-slate-950 dark:text-slate-100 flex flex-col transition-colors">
+    <div className="min-h-screen bg-slate-100 dark:bg-[#080A0F] text-slate-950 dark:text-slate-100 flex flex-col transition-colors">
       <TopBar
         activeView={activeView}
         onSelectView={setActiveView}
@@ -204,27 +223,27 @@ export function TerminalWorkspace() {
 
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-6">
         {/* Workspace Feed Mode & Theme Bar (below header per Top Bar Contract) */}
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-4 border-b border-slate-300 dark:border-slate-800/80">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-4 border-b border-slate-300 dark:border-[#232733]">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex p-1 rounded-lg bg-white dark:bg-[#0D1322] border border-slate-300 dark:border-slate-800">
+            <div className="inline-flex p-1 rounded-lg bg-white dark:bg-[#11141B] border border-slate-300 dark:border-[#232733]">
               <button
                 type="button"
                 onClick={() => setFeedMode('LIVE')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   feedMode === 'LIVE'
-                    ? 'bg-cyan-700 text-white dark:bg-cyan-500/20 dark:text-cyan-300 font-semibold'
+                    ? 'bg-emerald-600 text-white dark:bg-emerald-500/20 dark:text-[#4ADE80] font-semibold'
                     : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
                 }`}
               >
                 <Radio className="w-3.5 h-3.5" />
-                Live Public Market Data
+                Live Public WebSocket
               </button>
               <button
                 type="button"
                 onClick={() => setFeedMode('SIMULATION')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   feedMode === 'SIMULATION'
-                    ? 'bg-amber-600 text-white dark:bg-amber-500/20 dark:text-amber-300 font-semibold'
+                    ? 'bg-amber-600 text-white dark:bg-[#F5B841]/20 dark:text-[#F5B841] font-semibold'
                     : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
                 }`}
               >
@@ -237,7 +256,7 @@ export function TerminalWorkspace() {
             <div
               role="group"
               aria-label="Theme contrast mode"
-              className="inline-flex p-1 rounded-lg bg-white dark:bg-[#0D1322] border border-slate-300 dark:border-slate-800"
+              className="inline-flex p-1 rounded-lg bg-white dark:bg-[#11141B] border border-slate-300 dark:border-[#232733]"
             >
               <button
                 type="button"
@@ -245,7 +264,7 @@ export function TerminalWorkspace() {
                 onClick={() => setThemeMode('deep-space')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   themeMode === 'deep-space'
-                    ? 'bg-slate-900 text-slate-100 dark:bg-slate-800 dark:text-cyan-300 font-semibold'
+                    ? 'bg-slate-900 text-slate-100 dark:bg-[#1B1F2A] dark:text-[#F5B841] font-semibold'
                     : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
                 }`}
               >
@@ -269,7 +288,7 @@ export function TerminalWorkspace() {
 
             <span className="text-xs text-slate-600 dark:text-slate-400 hidden 2xl:inline font-mono">
               {feedMode === 'LIVE'
-                ? `${diagnostics.adapter} · ${diagnostics.endpointUrl}`
+                ? 'Public WS · No token or App ID required'
                 : 'Isolated synthetic generator (not real Deriv ticks)'}
             </span>
           </div>
@@ -281,16 +300,16 @@ export function TerminalWorkspace() {
         {feedMode === 'SIMULATION' && (
           <div
             role="status"
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 rounded-lg border border-amber-500 dark:border-amber-500/40 bg-amber-100 dark:bg-amber-500/10 text-xs text-amber-950 dark:text-amber-200"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 rounded-lg border border-amber-500 dark:border-[#E5A93B]/40 bg-amber-100 dark:bg-[#F5B841]/10 text-xs text-amber-950 dark:text-amber-200"
           >
             <div>
               <strong className="font-semibold">SIMULATION MODE ACTIVE:</strong>{' '}
-              Displaying synthetic test ticks generated locally. Switch to Live Public Market Data for real Deriv streams.
+              Displaying synthetic test ticks generated locally. Switch to Live Public WebSocket for real Deriv streams.
             </div>
             <button
               type="button"
               onClick={() => setFeedMode('LIVE')}
-              className="px-3 py-1 rounded bg-amber-600 dark:bg-amber-400 text-white dark:text-slate-950 font-semibold hover:bg-amber-700 dark:hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+              className="px-3 py-1 rounded bg-amber-600 dark:bg-[#F5B841] text-white dark:text-[#080A0F] font-semibold hover:bg-amber-700 dark:hover:bg-[#E5A93B] transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
             >
               Switch to Live Feed
             </button>
@@ -300,38 +319,36 @@ export function TerminalWorkspace() {
         {/* Active View Content */}
         {activeView === 'terminal' && (
           <div className="space-y-6">
-            <AccountConnectionBar />
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left 5 Columns: Photo-Styled Signal Command Deck */}
+              {/* Left 5 Columns: Photo-Matched Circular Digit Wheel Tracker */}
               <div className="lg:col-span-5">
-                <SignalCommandDeck
+                <DigitWheelTracker
                   symbol={selectedSymbol}
                   marketMeta={activeMarketMeta}
                   latestTick={latestTick}
-                  tickCount={validDigits.length}
-                  bufferedTickCount={ticks.length}
+                  ticks={ticks}
                   sampleWindow={sampleWindow}
                   onSelectWindow={setSampleWindow}
                   feedMode={feedMode}
                   connectionStatus={diagnostics.status}
                   connectionError={connectionError}
-                  latencyMs={diagnostics.latencyMs}
-                  reconnectAttempt={diagnostics.reconnectAttempt}
                   onToggleConnection={handleToggleConnection}
                   onOpenMarketModal={() => setMarketModalOpen(true)}
+                  onSelectMarket={selectMarket}
                   activeStrategy={activeStrategy}
                   onSelectStrategy={handleSelectStrategy}
                   targetDigit={targetDigit}
                   onSelectDigit={setTargetDigit}
-                  autoPatterns={autoPatterns}
                   strategyResult={strategyResult}
                   frequency={frequency}
                   prediction={prediction}
+                  entryWindowsCount={entryWindowsCount}
+                  avgConfidencePct={avgConfidencePct}
                   onGenerateSignal={handleGenerateCommandSignal}
                 />
               </div>
 
-              {/* Right 7 Columns: Live Digit Tape, Window Controls & 10-Digit Frequency */}
+              {/* Right 7 Columns: Live Spot Quote, Digit Tape, Recharts Last 100 Bar Chart & Distribution */}
               <div className="lg:col-span-7 space-y-6">
                 <LivePriceHero
                   symbol={selectedSymbol}
@@ -348,6 +365,12 @@ export function TerminalWorkspace() {
                   feedMode={feedMode}
                   maxBufferSize={maxBufferSize}
                   connectionError={connectionError}
+                />
+
+                <Last100DigitsBarChart
+                  ticks={ticks}
+                  symbol={selectedSymbol}
+                  feedMode={feedMode}
                 />
 
                 <DigitFrequencyChart frequency={frequency} />
@@ -404,13 +427,13 @@ export function TerminalWorkspace() {
         {activeView === 'settings' && <SettingsView />}
       </main>
 
-      <footer className="border-t border-slate-300 dark:border-slate-900 py-5 px-4 sm:px-6 text-xs text-slate-600 dark:text-slate-500">
+      <footer className="border-t border-slate-300 dark:border-[#232733] py-5 px-4 sm:px-6 text-xs text-slate-600 dark:text-slate-500">
         <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
           <span>
             Studionn88 — Digit Intelligence & Quantitative Research Terminal
           </span>
           <span>
-            Public market-data research only · No account trading or guaranteed predictions
+            Public WebSocket market-data stream · Zero credentials required
           </span>
         </div>
       </footer>

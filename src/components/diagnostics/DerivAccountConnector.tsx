@@ -15,6 +15,7 @@ export function DerivAccountConnector() {
     accounts,
     selectedCategory,
     selectedAccountId,
+    channels,
     isLoadingAccounts,
     hasLoadedAccounts,
     accountsError,
@@ -31,8 +32,9 @@ export function DerivAccountConnector() {
     loadAccounts,
     selectCategory,
     selectAccountId,
-    connectSelectedAccount,
-    disconnectAccountSocket,
+    connectCategorySocket,
+    connectBothAccountSockets,
+    disconnectCategorySocket,
   } = useAccountStore();
 
   const [otpSecondsLeft, setOtpSecondsLeft] = useState<number>(0);
@@ -57,15 +59,15 @@ export function DerivAccountConnector() {
     selectedCategory === 'demo' ? demoAccounts : realAccounts;
 
   return (
-    <section className="rounded-xl border border-slate-300 dark:border-slate-800/90 bg-white dark:bg-[#0D1322] p-5 space-y-4">
+    <section className="rounded-xl border border-slate-300 dark:border-[#1E2A4A] bg-white dark:bg-[#0D1528] p-5 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100 flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-cyan-700 dark:text-cyan-300" />
-            <span>Authenticated Deriv Account & One-Time WebSocket (OTP)</span>
+            <KeyRound className="w-4 h-4 text-[#E11D2E] dark:text-rose-400" />
+            <span>Authenticated Real &amp; Demo Account WebSockets (OTP)</span>
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Discovers Demo and Real accounts dynamically via <span className="font-mono">/api/deriv-accounts</span> and connects via single-use 120s OTP WebSocket (<span className="font-mono">/api/deriv-otp</span>) with live balance subscription.
+            Connects both Demo (<span className="font-mono">/trading/v1/options/ws/demo</span>) and Real (<span className="font-mono">/trading/v1/options/ws/real</span>) WebSockets using single-use 120s OTP URLs from <span className="font-mono">/api/deriv-otp</span>.
           </p>
         </div>
 
@@ -73,14 +75,88 @@ export function DerivAccountConnector() {
           type="button"
           onClick={() => loadAccounts({ autoConnect: true })}
           disabled={isLoadingAccounts}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-cyan-700 hover:bg-cyan-800 text-white dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#E11D2E] hover:bg-[#BE123C] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAccounts ? 'animate-spin' : ''}`} />
           <span>{isLoadingAccounts ? 'Loading Accounts…' : 'Load Deriv Accounts'}</span>
         </button>
       </div>
 
-      <div className="rounded-lg bg-slate-100 dark:bg-[#080C16] border border-slate-300 dark:border-slate-800 p-3 text-xs text-slate-700 dark:text-slate-400 flex items-start gap-2.5">
+      {/* Independent Real & Demo WebSocket Channel Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+        {(['demo', 'real'] as const).map((cat) => {
+          const ch = channels[cat];
+          const isOpen = ch.status === 'OPEN';
+          const isConn = ch.status === 'CONNECTING';
+          const catList = cat === 'demo' ? demoAccounts : realAccounts;
+          const targetId = ch.accountId ?? catList[0]?.accountId ?? '';
+
+          return (
+            <div
+              key={cat}
+              className="rounded-lg border border-slate-300 dark:border-[#1E2A4A] bg-slate-100 dark:bg-[#080D1B] p-3.5 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold text-slate-950 dark:text-slate-100">
+                  {cat === 'real' ? 'Real Account WebSocket' : 'Demo Account WebSocket'}
+                </div>
+                <span
+                  className={`font-mono font-bold text-[11px] ${
+                    isOpen
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : ch.status === 'ERROR'
+                        ? 'text-red-700 dark:text-rose-400'
+                        : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {ch.status}
+                </span>
+              </div>
+
+              <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                {ch.endpointBase}
+              </div>
+
+              <div className="flex items-center justify-between font-mono tabular-nums pt-1">
+                <span className="text-slate-700 dark:text-slate-300">
+                  {targetId || 'No account loaded'}
+                </span>
+                <span className="font-bold text-[#E11D2E] dark:text-rose-400">
+                  {ch.balance !== null
+                    ? `${ch.balance.toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })} ${ch.currency ?? ''}`
+                    : '—'}
+                </span>
+              </div>
+
+              <div className="pt-1 flex items-center justify-end gap-2">
+                {isOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => disconnectCategorySocket(cat)}
+                    className="px-2.5 py-1 rounded bg-slate-200 dark:bg-[#15203B] border border-slate-400 dark:border-[#26355C] text-slate-900 dark:text-slate-200 font-medium cursor-pointer"
+                  >
+                    Disconnect
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!targetId || isConn}
+                    onClick={() => connectCategorySocket(cat, targetId)}
+                    className="px-2.5 py-1 rounded bg-[#E11D2E] hover:bg-[#BE123C] text-white font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    {isConn ? 'Connecting…' : `Connect ${cat === 'real' ? 'Real' : 'Demo'} WS`}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="rounded-lg bg-slate-100 dark:bg-[#080D1B] border border-slate-300 dark:border-[#1E2A4A] p-3 text-xs text-slate-700 dark:text-slate-400 flex items-start gap-2.5">
         <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
         <span>
           Server-side protection active: <span className="font-mono text-slate-900 dark:text-slate-200">DERIV_PAT</span> and <span className="font-mono text-slate-900 dark:text-slate-200">DERIV_APP_ID</span> stay exclusively on the server, requests require an authenticated in-memory application session, and OTP requests validate account ownership before opening a 120-second single-use WebSocket.
@@ -90,7 +166,7 @@ export function DerivAccountConnector() {
       {accountsError && (
         <div
           role="alert"
-          className="rounded-md border border-red-400 dark:border-red-500/35 bg-red-100 dark:bg-red-500/10 px-3 py-2 text-xs text-red-900 dark:text-red-200 space-y-1"
+          className="rounded-md border border-red-400 dark:border-rose-500/35 bg-red-100 dark:bg-rose-500/10 px-3 py-2 text-xs text-red-900 dark:text-rose-200 space-y-1"
         >
           <div className="font-semibold">{accountsError}</div>
           <div className="text-[11px]">
@@ -115,19 +191,18 @@ export function DerivAccountConnector() {
       )}
 
       {hasLoadedAccounts && accounts.length === 0 && !accountsError && (
-        <div className="rounded-md border border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-[#080C16] px-3 py-2.5 text-xs text-slate-700 dark:text-slate-300">
+        <div className="rounded-md border border-slate-300 dark:border-[#1E2A4A] bg-slate-100 dark:bg-[#080D1B] px-3 py-2.5 text-xs text-slate-700 dark:text-slate-300">
           Deriv returned zero accounts for the configured token.
         </div>
       )}
 
       {accounts.length > 0 && (
         <div className="space-y-4">
-          {/* Demo / Real Filter Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div
               role="group"
               aria-label="Filter Demo or Real accounts"
-              className="inline-flex p-1 rounded-lg bg-slate-100 dark:bg-[#080C16] border border-slate-300 dark:border-slate-800"
+              className="inline-flex p-1 rounded-lg bg-slate-100 dark:bg-[#080D1B] border border-slate-300 dark:border-[#1E2A4A]"
             >
               <button
                 type="button"
@@ -147,7 +222,7 @@ export function DerivAccountConnector() {
                 onClick={() => selectCategory('real')}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                   selectedCategory === 'real'
-                    ? 'bg-emerald-700 text-white dark:bg-emerald-500/20 dark:text-emerald-300 font-semibold'
+                    ? 'bg-[#E11D2E] text-white font-semibold'
                     : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
                 }`}
               >
@@ -156,7 +231,7 @@ export function DerivAccountConnector() {
             </div>
 
             {socketStatus === 'OPEN' && liveBalance !== null && (
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#080C16] border border-emerald-500/40 font-mono tabular-nums text-xs">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#080D1B] border border-emerald-500/40 font-mono tabular-nums text-xs">
                 <Wallet className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 <span className="text-slate-600 dark:text-slate-400 font-sans">
                   Live Balance ({connectedAccountId}):
@@ -173,14 +248,14 @@ export function DerivAccountConnector() {
           </div>
 
           {filteredAccounts.length === 0 ? (
-            <div className="rounded-md border border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-[#080C16] px-3 py-2.5 text-xs text-slate-700 dark:text-slate-300">
+            <div className="rounded-md border border-slate-300 dark:border-[#1E2A4A] bg-slate-100 dark:bg-[#080D1B] px-3 py-2.5 text-xs text-slate-700 dark:text-slate-300">
               No {selectedCategory === 'demo' ? 'Demo' : 'Real'} accounts returned by Deriv.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse font-mono tabular-nums text-xs">
                 <thead>
-                  <tr className="text-slate-700 dark:text-slate-400 border-b border-slate-300 dark:border-slate-800">
+                  <tr className="text-slate-700 dark:text-slate-400 border-b border-slate-300 dark:border-[#1E2A4A]">
                     <th className="py-2 pr-3 font-sans font-medium">Select</th>
                     <th className="py-2 px-2 font-sans font-medium">Account ID</th>
                     <th className="py-2 px-2 font-sans font-medium">Account Type</th>
@@ -191,11 +266,12 @@ export function DerivAccountConnector() {
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800/50">
                   {filteredAccounts.map((acct) => {
                     const selected = selectedAccountId === acct.accountId;
+                    const ch = channels[acct.category];
                     const displayBalance =
-                      socketStatus === 'OPEN' &&
-                      connectedAccountId === acct.accountId &&
-                      liveBalance !== null
-                        ? liveBalance.toLocaleString(undefined, {
+                      ch.status === 'OPEN' &&
+                      ch.accountId === acct.accountId &&
+                      ch.balance !== null
+                        ? ch.balance.toLocaleString(undefined, {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
                           })
@@ -206,7 +282,7 @@ export function DerivAccountConnector() {
                         onClick={() => selectAccountId(acct.accountId)}
                         className={`cursor-pointer transition-colors ${
                           selected
-                            ? 'bg-cyan-50/70 dark:bg-cyan-500/10'
+                            ? 'bg-rose-50/70 dark:bg-rose-500/10'
                             : 'hover:bg-slate-100 dark:hover:bg-slate-800/40'
                         }`}
                       >
@@ -216,10 +292,10 @@ export function DerivAccountConnector() {
                             name="deriv-account-select"
                             checked={selected}
                             onChange={() => selectAccountId(acct.accountId)}
-                            className="accent-cyan-700 dark:accent-cyan-400"
+                            className="accent-[#E11D2E]"
                           />
                         </td>
-                        <td className="py-2 px-2 font-semibold text-cyan-800 dark:text-cyan-300">
+                        <td className="py-2 px-2 font-semibold text-[#E11D2E] dark:text-rose-300">
                           {acct.accountId}
                         </td>
                         <td className="py-2 px-2 font-sans text-slate-900 dark:text-slate-200">
@@ -239,7 +315,7 @@ export function DerivAccountConnector() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800/80">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-[#1E2A4A]">
             <div className="text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300">
               <span>Selected: </span>
               <strong className="text-slate-950 dark:text-slate-100">
@@ -253,12 +329,22 @@ export function DerivAccountConnector() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {demoAccounts.length > 0 && realAccounts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => connectBothAccountSockets()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-200 dark:bg-[#15203B] text-slate-900 dark:text-slate-200 border border-slate-400 dark:border-[#26355C] text-xs font-semibold hover:bg-slate-300 dark:hover:bg-[#1D2B4F] cursor-pointer"
+                >
+                  Connect Both WS
+                </button>
+              )}
+
               {socketStatus === 'OPEN' && (
                 <button
                   type="button"
-                  onClick={disconnectAccountSocket}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-200 border border-slate-400 dark:border-slate-700 text-xs font-semibold hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                  onClick={() => disconnectCategorySocket(selectedCategory)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-200 dark:bg-[#15203B] text-slate-900 dark:text-slate-200 border border-slate-400 dark:border-[#26355C] text-xs font-semibold hover:bg-slate-300 dark:hover:bg-[#1D2B4F] cursor-pointer"
                 >
                   <Unplug className="w-3.5 h-3.5" />
                   <span>Disconnect OTP WS</span>
@@ -268,8 +354,8 @@ export function DerivAccountConnector() {
               <button
                 type="button"
                 disabled={!selectedAccountId || isConnectingOtp}
-                onClick={() => connectSelectedAccount()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                onClick={() => connectCategorySocket(selectedCategory, selectedAccountId)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#E11D2E] hover:bg-[#BE123C] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Link2 className="w-3.5 h-3.5" />
                 <span>
@@ -282,20 +368,20 @@ export function DerivAccountConnector() {
           {otpError && (
             <div
               role="alert"
-              className="rounded-md border border-red-400 dark:border-red-500/35 bg-red-100 dark:bg-red-500/10 px-3 py-2 text-xs text-red-900 dark:text-red-200"
+              className="rounded-md border border-red-400 dark:border-rose-500/35 bg-red-100 dark:bg-rose-500/10 px-3 py-2 text-xs text-red-900 dark:text-rose-200"
             >
               {otpError}
             </div>
           )}
 
           {socketMessage && (
-            <div className="rounded-md border border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-[#080C16] px-3 py-2 text-xs text-slate-800 dark:text-slate-200 flex items-center gap-2">
+            <div className="rounded-md border border-slate-300 dark:border-[#1E2A4A] bg-slate-100 dark:bg-[#080D1B] px-3 py-2 text-xs text-slate-800 dark:text-slate-200 flex items-center gap-2">
               <CheckCircle2
                 className={`w-4 h-4 shrink-0 ${
                   socketStatus === 'OPEN'
                     ? 'text-emerald-700 dark:text-emerald-400'
                     : socketStatus === 'ERROR'
-                      ? 'text-red-700 dark:text-red-400'
+                      ? 'text-red-700 dark:text-rose-400'
                       : 'text-amber-700 dark:text-amber-300'
                 }`}
               />

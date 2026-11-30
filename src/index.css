@@ -17,11 +17,11 @@
 }
 
 .dark {
-  --bg-canvas: #060911;
+  --bg-canvas: #080A0F;
   --text-primary: #f1f5f9;
-  --scrollbar-track: #060911;
-  --scrollbar-thumb: #1e293b;
-  --scrollbar-thumb-hover: #334155;
+  --scrollbar-track: #080A0F;
+  --scrollbar-thumb: #232733;
+  --scrollbar-thumb-hover: #374151;
   color-scheme: dark;
 }
 

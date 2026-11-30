@@ -24,7 +24,7 @@ export function DigitFrequencyChart({ frequency }: DigitFrequencyChartProps) {
 
   if (frequency.actualCount === 0) {
     return (
-      <section className="rounded-xl border border-slate-300 dark:border-slate-800/90 bg-white dark:bg-[#0D1322] p-5">
+      <section className="rounded-2xl border border-slate-300 dark:border-[#232733] bg-white dark:bg-[#11141B] p-5">
         <div className="mb-4">
           <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">
             Digit Frequency Distribution (0–9)
@@ -51,7 +51,7 @@ export function DigitFrequencyChart({ frequency }: DigitFrequencyChartProps) {
   }));
 
   return (
-    <section className="rounded-xl border border-slate-300 dark:border-slate-800/90 bg-white dark:bg-[#0D1322] p-5 space-y-5">
+    <section className="rounded-2xl border border-slate-300 dark:border-[#232733] bg-white dark:bg-[#11141B] p-5 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-slate-950 dark:text-slate-100">

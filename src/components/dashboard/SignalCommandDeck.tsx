@@ -121,10 +121,10 @@ export function SignalCommandDeck({
   const connectionButtonTone = !isLive
     ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
     : isConnected
-      ? 'bg-[#DC2626] hover:bg-[#B91C1C] text-white'
+      ? 'bg-[#E11D2E] hover:bg-[#BE123C] text-white'
       : isConnecting
-        ? 'bg-slate-300 dark:bg-slate-700 hover:bg-slate-400 dark:hover:bg-slate-600 text-slate-950 dark:text-slate-100'
-        : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-200 border border-slate-400 dark:border-slate-700';
+        ? 'bg-slate-300 dark:bg-[#19233E] hover:bg-slate-400 dark:hover:bg-[#223055] text-slate-950 dark:text-slate-100'
+        : 'bg-slate-200 dark:bg-[#19233E] hover:bg-slate-300 dark:hover:bg-[#223055] text-slate-900 dark:text-slate-200 border border-slate-400 dark:border-[#2A3963]';
 
   const activeHighlightedDigit =
     targetDigit === 'AUTO_BEST'
@@ -139,15 +139,15 @@ export function SignalCommandDeck({
   return (
     <section
       aria-label="Signal Command Dashboard"
-      className="rounded-xl border border-slate-300 dark:border-slate-800/90 bg-white dark:bg-[#0C1222] p-4 sm:p-5 space-y-4"
+      className="rounded-xl border border-slate-300 dark:border-[#1E2A4A] bg-white dark:bg-[#0D1528] p-4 sm:p-5 space-y-4"
     >
-      {/* 1. Market Selector & Live Price Header */}
+      {/* 1. Market Selector Dropdown (Left) & Crimson Live Quote Readout (Right) */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <button
             type="button"
             onClick={onOpenMarketModal}
-            className="w-full sm:w-auto max-w-full inline-flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-[#111A2E] border border-slate-300 dark:border-slate-700/80 hover:border-red-600 dark:hover:border-red-500/60 text-left transition-colors cursor-pointer"
+            className="w-full sm:w-auto max-w-full inline-flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#16203B] border border-slate-300 dark:border-[#27365F] hover:border-[#E11D2E] dark:hover:border-[#E11D2E] text-left transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-950 dark:text-slate-100 truncate">
@@ -162,14 +162,14 @@ export function SignalCommandDeck({
         </div>
 
         <div className="text-right shrink-0">
-          <div className="text-[11px] font-medium tracking-wide text-slate-600 dark:text-slate-400">
+          <div className="text-[10px] font-semibold tracking-wider uppercase text-slate-600 dark:text-slate-400">
             {isLive ? 'Live Market' : 'Simulated Feed'}
           </div>
-          <div className="font-mono tabular-nums text-2xl sm:text-3xl font-bold tracking-tight text-red-700 dark:text-red-400 leading-tight">
+          <div className="font-mono tabular-nums text-2xl sm:text-3xl font-extrabold tracking-tight text-[#E11D2E] dark:text-[#F43F5E] leading-tight">
             {hasPrice ? (
               <>
                 <span>{pricePrefix}</span>
-                <span className="text-red-800 dark:text-red-300 underline decoration-red-600/70 dark:decoration-red-500/70 underline-offset-4">
+                <span className="text-[#BE123C] dark:text-[#FB7185] underline decoration-[#E11D2E] underline-offset-4">
                   {priceLastChar}
                 </span>
               </>
@@ -180,13 +180,13 @@ export function SignalCommandDeck({
         </div>
       </div>
 
-      {/* 2. Full-Width Connection Banner & Public Feed Status */}
+      {/* 2. Full-Width Red CONNECTED Banner */}
       <div className="space-y-1.5">
         <button
           type="button"
           onClick={onToggleConnection}
           disabled={!isLive}
-          className={`w-full py-2.5 px-4 rounded-lg text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer disabled:cursor-default ${connectionButtonTone}`}
+          className={`w-full py-2.5 px-4 rounded-lg text-xs sm:text-sm font-bold tracking-wider uppercase transition-colors cursor-pointer disabled:cursor-default ${connectionButtonTone}`}
         >
           {connectionButtonLabel}
         </button>
@@ -194,7 +194,7 @@ export function SignalCommandDeck({
         {connectionError && isLive ? (
           <div
             role="alert"
-            className="text-[11px] text-red-900 dark:text-red-300 bg-red-100 dark:bg-red-500/10 border border-red-400 dark:border-red-500/30 rounded-md px-2.5 py-1.5"
+            className="text-[11px] text-red-900 dark:text-rose-300 bg-red-100 dark:bg-rose-500/10 border border-red-400 dark:border-rose-500/30 rounded-md px-2.5 py-1.5"
           >
             {connectionError}
           </div>
@@ -204,7 +204,7 @@ export function SignalCommandDeck({
               {!isLive
                 ? 'Isolated synthetic stream active'
                 : isConnected
-                  ? 'Public v1 WS · No token or App ID required'
+                  ? 'Public v1 WS active · Ready for analysis'
                   : isConnecting
                     ? `Connecting to public feed (attempt ${Math.max(1, reconnectAttempt)})…`
                     : 'Public feed paused — click banner to reconnect'}
@@ -218,50 +218,39 @@ export function SignalCommandDeck({
         )}
       </div>
 
-      {/* 2B. Number of Ticks Selector & Counter */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#111A2E]/70 border border-slate-300 dark:border-slate-800/80">
-        <div className="text-xs font-mono tabular-nums">
-          <span className="font-sans font-semibold text-slate-800 dark:text-slate-200">
-            Number of Ticks:{' '}
-          </span>
-          <span className="font-bold text-cyan-800 dark:text-cyan-300">{tickCount}</span>
-          <span className="text-slate-600 dark:text-slate-500">
-            {' '}
-            / {bufferedTickCount} buffered
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1 font-mono tabular-nums">
-          {ANALYSIS_WINDOWS.map((w) => (
-            <button
-              key={w}
-              type="button"
-              onClick={() => onSelectWindow(w)}
-              className={`px-2 py-0.5 rounded text-[11px] transition-colors cursor-pointer ${
-                sampleWindow === w
-                  ? 'bg-[#DC2626] text-white font-semibold'
-                  : 'bg-white dark:bg-[#080C16] text-slate-700 dark:text-slate-400 border border-slate-300 dark:border-slate-800 hover:text-slate-950 dark:hover:text-slate-200'
-              }`}
-            >
-              {w}t
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* 3. Auto Patterns Strip (4 columns) */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-200">
-            <Cpu className="w-3.5 h-3.5 text-red-700 dark:text-red-400" />
-            <span>Auto Quant Patterns</span>
+      {/* 3. Auto AI Patterns Strip (4 Columns matching video card layout) */}
+      <div className="space-y-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <Cpu className="w-3.5 h-3.5 text-[#E11D2E] dark:text-[#F43F5E]" />
+            <span>Auto AI Patterns</span>
           </div>
-          <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-500">
-            {tickCount} ticks ({sampleWindow}t window)
-          </span>
+
+          <div className="flex items-center gap-2 font-mono tabular-nums text-[11px]">
+            <span className="text-slate-700 dark:text-slate-300">
+              Ticks: <strong className="text-[#E11D2E] dark:text-rose-400">{tickCount}</strong>
+              <span className="text-slate-500">/{bufferedTickCount}</span>
+            </span>
+            <div className="flex items-center gap-0.5">
+              {ANALYSIS_WINDOWS.map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => onSelectWindow(w)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] transition-colors cursor-pointer ${
+                    sampleWindow === w
+                      ? 'bg-[#E11D2E] text-white font-semibold'
+                      : 'bg-slate-100 dark:bg-[#141E38] text-slate-700 dark:text-slate-400 border border-slate-300 dark:border-[#233158] hover:text-slate-950 dark:hover:text-white'
+                  }`}
+                >
+                  {w}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 pt-1 border-t border-slate-200 dark:border-slate-800/80">
+        <div className="grid grid-cols-4 divide-x divide-slate-200 dark:divide-[#1E2A4A] rounded-lg border border-slate-300 dark:border-[#1E2A4A] bg-slate-50 dark:bg-[#121B33] overflow-hidden">
           {autoPatterns.map((item) => {
             const targetStrategy: DashboardStrategyId = item.id;
             const isSelected = activeStrategy === targetStrategy;
@@ -270,23 +259,23 @@ export function SignalCommandDeck({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectStrategy(targetStrategy)}
-                className={`py-2 px-1.5 rounded-lg text-center transition-colors cursor-pointer ${
+                className={`py-2.5 px-1.5 text-center transition-colors cursor-pointer ${
                   isSelected
-                    ? 'bg-red-100 dark:bg-red-500/15 border border-red-600 dark:border-red-500/50'
-                    : 'bg-slate-100 dark:bg-[#111A2E]/70 border border-slate-300 dark:border-slate-800/80 hover:border-slate-400 dark:hover:border-slate-700'
+                    ? 'bg-rose-100/80 dark:bg-[#221830]'
+                    : 'hover:bg-slate-100 dark:hover:bg-[#172342]'
                 }`}
               >
-                <div className="text-[10px] font-medium text-slate-600 dark:text-slate-400 truncate">
+                <div className="text-[10px] font-semibold tracking-wide text-slate-600 dark:text-slate-400 truncate uppercase">
                   {item.label}
                 </div>
-                <div className="font-display text-sm font-bold text-slate-950 dark:text-slate-100 mt-0.5 truncate">
+                <div className="font-display text-sm sm:text-base font-extrabold text-slate-950 dark:text-white mt-0.5 truncate">
                   {item.predictionLabel}
                 </div>
                 <div
-                  className={`font-mono tabular-nums text-xs font-semibold mt-0.5 ${
+                  className={`font-mono tabular-nums text-xs font-bold mt-0.5 ${
                     item.hasEdge
                       ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-red-700 dark:text-red-400'
+                      : 'text-[#E11D2E] dark:text-[#FB7185]'
                   }`}
                 >
                   {item.sampleSize > 0
@@ -299,10 +288,10 @@ export function SignalCommandDeck({
         </div>
       </div>
 
-      {/* 4. Strategy 2x4 Grid */}
+      {/* 4. Strategy 2x4 Grid (Navy Tiles + Solid Crimson Active Tile) */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-slate-900 dark:text-slate-200">
+          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
             Strategy
           </span>
           <span className="text-[11px] text-slate-600 dark:text-slate-400">
@@ -319,10 +308,10 @@ export function SignalCommandDeck({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectStrategy(item.id)}
-                className={`min-h-[58px] px-2 py-2.5 rounded-lg border flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer ${
+                className={`min-h-[60px] px-2 py-2.5 rounded-lg border flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#DC2626] border-red-600 dark:border-red-500 text-white font-semibold'
-                    : 'bg-slate-100 dark:bg-[#111A2E] border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-700 hover:text-slate-950 dark:hover:text-white'
+                    ? 'bg-[#E11D2E] border-[#FB7185] text-white font-semibold'
+                    : 'bg-slate-100 dark:bg-[#16203B] border-slate-300 dark:border-[#243258] text-slate-800 dark:text-slate-200 hover:border-[#E11D2E]/60 hover:text-slate-950 dark:hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -335,10 +324,10 @@ export function SignalCommandDeck({
         </div>
       </div>
 
-      {/* 5. Digits 0-9 Selector Row */}
+      {/* 5. Digits 0-9 Horizontal Row */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-slate-900 dark:text-slate-200">
+          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
             Digits
           </span>
           <button
@@ -346,8 +335,8 @@ export function SignalCommandDeck({
             onClick={() => onSelectDigit('AUTO_BEST')}
             className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
               targetDigit === 'AUTO_BEST'
-                ? 'bg-red-100 dark:bg-red-500/20 text-red-800 dark:text-red-300 border border-red-500 dark:border-red-500/40 font-semibold'
-                : 'bg-slate-100 dark:bg-[#111A2E] text-slate-700 dark:text-slate-400 border border-slate-300 dark:border-slate-800 hover:text-slate-950 dark:hover:text-slate-200'
+                ? 'bg-rose-100 dark:bg-rose-500/20 text-[#BE123C] dark:text-rose-300 border border-[#E11D2E] dark:border-rose-500/50 font-semibold'
+                : 'bg-slate-100 dark:bg-[#16203B] text-slate-700 dark:text-slate-400 border border-slate-300 dark:border-[#243258] hover:text-slate-950 dark:hover:text-white'
             }`}
           >
             Auto Rank
@@ -367,57 +356,55 @@ export function SignalCommandDeck({
                 type="button"
                 onClick={() => onSelectDigit(d)}
                 title={`Digit ${d}: empirical ${(empFreq * 100).toFixed(1)}%`}
-                className={`h-10 rounded-md text-xs font-bold flex flex-col items-center justify-center transition-colors cursor-pointer border ${
+                className={`h-10 rounded-md text-xs font-bold flex items-center justify-center transition-colors cursor-pointer border ${
                   isExplicit
-                    ? 'bg-[#DC2626] border-red-600 dark:border-red-500 text-white'
+                    ? 'bg-[#E11D2E] border-[#FB7185] text-white'
                     : isAutoHighlighted
-                      ? 'bg-red-100 dark:bg-red-500/20 border-red-500 dark:border-red-500/60 text-red-800 dark:text-red-300'
-                      : 'bg-slate-100 dark:bg-[#111A2E] border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-300 hover:border-slate-500 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white'
+                      ? 'bg-rose-100 dark:bg-[#2A172D] border-[#E11D2E] text-[#BE123C] dark:text-rose-300'
+                      : 'bg-slate-100 dark:bg-[#16203B] border-slate-300 dark:border-[#243258] text-slate-900 dark:text-slate-200 hover:border-[#E11D2E]/60 hover:text-slate-950 dark:hover:text-white'
                 }`}
               >
-                <span>{d}</span>
+                {d}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* 6. Primary Generate Signal CTA */}
+      {/* 6. Full-Width Red GENERATE SIGNAL CTA */}
       <button
         type="button"
         onClick={handleGenerate}
-        className="w-full py-3 px-4 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] active:bg-[#991B1B] text-white text-xs sm:text-sm font-bold tracking-wide uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
+        className="w-full py-3 px-4 rounded-lg bg-[#E11D2E] hover:bg-[#BE123C] active:bg-[#9F1239] text-white text-xs sm:text-sm font-bold tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
       >
         <Zap className="w-4 h-4 shrink-0" />
         <span>Generate Signal</span>
       </button>
 
-      {/* 7. Signal Result Panel */}
-      <div className="rounded-lg border border-slate-300 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-[#090F1D]">
-        {/* Red Result Header */}
-        <div className="bg-[#DC2626] px-3.5 py-2 flex items-center justify-between gap-2 text-white">
-          <span className="text-xs font-bold tracking-wide uppercase">
+      {/* 7. Signal Result Panel (Crimson Bar Header + Dark Navy Body + Red Confidence Bar) */}
+      <div className="rounded-lg border border-slate-300 dark:border-[#243258] overflow-hidden bg-slate-50 dark:bg-[#0B1224]">
+        <div className="bg-[#E11D2E] px-3.5 py-2 flex items-center justify-between gap-2 text-white">
+          <span className="text-xs font-bold tracking-wider uppercase">
             Signal Result
           </span>
-          <span className="text-[11px] font-mono tabular-nums opacity-95">
+          <span className="text-[11px] font-mono tabular-nums font-semibold">
             {strategyResult.strategyLabel} · {strategyResult.sampleSize}t
           </span>
         </div>
 
-        {/* Result Body */}
         <div className="p-4 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                {strategyResult.statusLabel}
+              <div className="text-[10px] font-semibold tracking-wider uppercase text-slate-600 dark:text-slate-400">
+                {strategyResult.edgeTier === 'NO_TRADE'
+                  ? strategyResult.statusLabel
+                  : 'Recommended Signal'}
               </div>
               <div
-                className={`font-display text-2xl sm:text-3xl font-bold tracking-tight mt-0.5 ${
+                className={`font-display text-2xl sm:text-3xl font-extrabold tracking-tight mt-0.5 ${
                   strategyResult.edgeTier === 'NO_TRADE'
                     ? 'text-amber-700 dark:text-amber-300'
-                    : strategyResult.isActionableSignal
-                      ? 'text-red-700 dark:text-red-400'
-                      : 'text-slate-950 dark:text-slate-100'
+                    : 'text-[#E11D2E] dark:text-[#F43F5E]'
                 }`}
               >
                 {strategyResult.headline}
@@ -430,36 +417,38 @@ export function SignalCommandDeck({
             </div>
 
             <div className="text-right font-mono tabular-nums shrink-0">
-              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-400">
+              <div className="text-[10px] font-sans font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                 Est. Probability
               </div>
-              <div className="text-lg font-bold text-slate-950 dark:text-slate-100">
+              <div className="text-lg font-bold text-slate-950 dark:text-white">
                 {formatPercent(strategyResult.estimatedProbability, 2)}
               </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-500">
+              <div className="text-[11px] text-slate-600 dark:text-slate-400">
                 Base {formatPercent(strategyResult.baselineProbability, 1)}
               </div>
             </div>
           </div>
 
-          {/* Confidence Score & Bar */}
+          {/* % CONFIDENCE Row & Full Crimson Bar */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-600 dark:text-slate-400">
-                Confidence Score (σ={(strategyResult.frequencyStdDev * 100).toFixed(2)}% · Entropy Wt {(strategyResult.entropyWeight * 100).toFixed(0)}%)
+              <span className="font-semibold tracking-wide text-slate-700 dark:text-slate-300 uppercase">
+                % Confidence{' '}
+                <span className="font-mono normal-case text-slate-500 dark:text-slate-400">
+                  (σ={(strategyResult.frequencyStdDev * 100).toFixed(2)}% · H wt{' '}
+                  {(strategyResult.entropyWeight * 100).toFixed(0)}%)
+                </span>
               </span>
-              <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-200">
-                {strategyResult.confidenceScore.toFixed(1)}/100 ({Math.round(strategyResult.confidencePct)}%)
+              <span className="font-mono tabular-nums font-bold text-slate-950 dark:text-white">
+                {Math.round(strategyResult.confidencePct)}%
               </span>
             </div>
-            <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-[#19233E] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-200 ${
                   strategyResult.edgeTier === 'NO_TRADE'
-                    ? 'bg-amber-600 dark:bg-amber-500/80'
-                    : strategyResult.isActionableSignal
-                      ? 'bg-[#DC2626]'
-                      : 'bg-cyan-700 dark:bg-cyan-500'
+                    ? 'bg-amber-600 dark:bg-amber-500'
+                    : 'bg-[#E11D2E]'
                 }`}
                 style={{
                   width: `${Math.min(100, Math.max(4, strategyResult.confidencePct))}%`,
@@ -468,12 +457,12 @@ export function SignalCommandDeck({
             </div>
           </div>
 
-          {/* Transparent Statistical Footer */}
-          <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 text-[11px] text-slate-700 dark:text-slate-400 space-y-1">
+          <div className="pt-2 border-t border-slate-200 dark:border-[#1E2A4A] text-[11px] text-slate-700 dark:text-slate-400 space-y-1">
             <div>{strategyResult.rationale}</div>
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono tabular-nums text-slate-600 dark:text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono tabular-nums text-slate-600 dark:text-slate-400">
               <span>
-                Ticks: {strategyResult.sampleSize} · 95% CI {formatCI(strategyResult.confidenceInterval)} · p=
+                Ticks: {strategyResult.sampleSize} · 95% CI{' '}
+                {formatCI(strategyResult.confidenceInterval)} · p=
                 {strategyResult.pValue.toFixed(4)}
               </span>
               {lastTriggeredAt && (

@@ -76,7 +76,7 @@ interface SettingsState {
 export const useSettingsStore = create<SettingsState>((set) => ({
   themeMode: readInitialThemeMode(),
   adapter: 'v1-public',
-  sampleWindow: 200,
+  sampleWindow: 100,
   maxBufferSize: DEFAULT_BUFFER_CONFIG.maxBufferSize,
   staleThresholdMs: DEFAULT_BUFFER_CONFIG.staleThresholdMs,
   signalMode: 'DIFFERS',

@@ -33,4 +33,4 @@ export const ALL_PREFERRED_SYMBOLS = [
 export const ANALYSIS_WINDOWS = [25, 50, 100, 200, 500, 1000] as const;
 export type AnalysisWindow = (typeof ANALYSIS_WINDOWS)[number];
 
-export const DEFAULT_SYMBOL = 'R_100';
+export const DEFAULT_SYMBOL = 'R_25';

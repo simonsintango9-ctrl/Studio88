@@ -4,7 +4,6 @@ import { useSettingsStore } from '../../stores/useSettingsStore';
 import type { SimulationRegime } from '../../services/simulation/simulationEngine';
 import type { ApiProtocolAdapter } from '../../types/market';
 import { DIGITS, type Digit } from '../../types/quant';
-import { DerivAccountConnector } from './DerivAccountConnector';
 
 export function SettingsView() {
   const {
@@ -165,8 +164,6 @@ export function SettingsView() {
           </label>
         </div>
       </section>
-
-      <DerivAccountConnector />
 
       {/* Analytical Signal Engine Weights & Thresholds */}
       <section className="rounded-xl border border-slate-300 dark:border-slate-800/90 bg-white dark:bg-[#0D1322] p-5 space-y-4">

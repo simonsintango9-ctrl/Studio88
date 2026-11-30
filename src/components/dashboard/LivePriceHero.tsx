@@ -63,7 +63,7 @@ export function LivePriceHero({
       : 'text-emerald-700 dark:text-emerald-400';
 
   return (
-    <section className="rounded-xl border border-slate-300 dark:border-slate-800/90 bg-white dark:bg-[#0D1322] p-5 sm:p-6">
+    <section className="rounded-2xl border border-slate-300 dark:border-[#232733] bg-white dark:bg-[#11141B] p-5 sm:p-6">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         {/* Market Identity & Selector */}
         <div className="space-y-2 min-w-0">
@@ -71,11 +71,11 @@ export function LivePriceHero({
             <button
               type="button"
               onClick={onOpenMarketModal}
-              className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-slate-100 dark:bg-[#080C16] border border-slate-300 dark:border-slate-700/80 hover:border-cyan-600 dark:hover:border-cyan-500/50 text-left transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-slate-100 dark:bg-[#161922] border border-slate-300 dark:border-[#252A38] hover:border-amber-600 dark:hover:border-[#E5A93B] text-left transition-colors cursor-pointer"
             >
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm font-semibold text-cyan-800 dark:text-cyan-300">
+                  <span className="font-mono text-sm font-semibold text-amber-700 dark:text-[#F5B841]">
                     {symbol}
                   </span>
                   <span className="text-slate-400 dark:text-slate-600">/</span>
@@ -98,13 +98,13 @@ export function LivePriceHero({
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
             <span>
-              Subscription:{' '}
+              Public WS:{' '}
               <span
                 className={
                   subStatusLabel === 'ACTIVE'
-                    ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                    ? 'text-emerald-700 dark:text-[#4ADE80] font-semibold'
                     : subStatusLabel === 'SIMULATED STREAM'
-                      ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                      ? 'text-amber-700 dark:text-[#F5B841] font-semibold'
                       : 'text-slate-800 dark:text-slate-300'
                 }
               >
@@ -146,7 +146,7 @@ export function LivePriceHero({
             </div>
           </div>
 
-          <div className="h-12 w-px bg-slate-300 dark:bg-slate-800" aria-hidden="true" />
+          <div className="h-12 w-px bg-slate-300 dark:bg-[#232733]" aria-hidden="true" />
 
           <div>
             <div className="text-xs text-slate-600 dark:text-slate-400 mb-0.5">
@@ -156,7 +156,7 @@ export function LivePriceHero({
               {hasPrice ? (
                 <>
                   <span>{pricePrefix}</span>
-                  <span className="text-cyan-700 dark:text-cyan-300 underline decoration-cyan-600/60 dark:decoration-cyan-500/60 underline-offset-4">
+                  <span className="text-amber-700 dark:text-[#FACC15] underline decoration-amber-500/60 underline-offset-4">
                     {priceLastChar}
                   </span>
                 </>
@@ -166,14 +166,14 @@ export function LivePriceHero({
             </div>
           </div>
 
-          <div className="h-12 w-px bg-slate-300 dark:bg-slate-800" aria-hidden="true" />
+          <div className="h-12 w-px bg-slate-300 dark:bg-[#232733]" aria-hidden="true" />
 
           <div className="flex items-center gap-3">
             <div>
               <div className="text-xs text-slate-600 dark:text-slate-400 mb-0.5">
                 Last Digit
               </div>
-              <div className="font-mono tabular-nums text-3xl sm:text-4xl font-bold text-cyan-800 dark:text-cyan-300 leading-none">
+              <div className="font-mono tabular-nums text-3xl sm:text-4xl font-bold text-amber-700 dark:text-[#FACC15] leading-none">
                 {latestTick?.lastDigit !== null && latestTick?.lastDigit !== undefined
                   ? latestTick.lastDigit
                   : '—'}
@@ -187,9 +187,9 @@ export function LivePriceHero({
       {connectionError && feedMode === 'LIVE' && (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-2 px-3 py-2 rounded-md border border-red-400 dark:border-red-500/35 bg-red-100 dark:bg-red-500/10 text-xs text-red-900 dark:text-red-200"
+          className="mt-4 flex items-start gap-2 px-3 py-2 rounded-md border border-red-400 dark:border-rose-500/35 bg-red-100 dark:bg-rose-500/10 text-xs text-red-900 dark:text-rose-200"
         >
-          <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-red-700 dark:text-rose-400 shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold">Public Feed Error: </span>
             {connectionError}
@@ -209,7 +209,7 @@ export function LivePriceHero({
       )}
 
       {/* Divider */}
-      <div className="my-4 h-px bg-slate-200 dark:bg-slate-800/80" />
+      <div className="my-4 h-px bg-slate-200 dark:bg-[#232733]" />
 
       {/* Bottom Strip: Buffer Status, Window Selector, & Live Digit Tape */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
@@ -218,7 +218,7 @@ export function LivePriceHero({
           <span className="text-xs text-slate-700 dark:text-slate-400 font-medium">
             Analysis Window
           </span>
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#080C16] border border-slate-300 dark:border-slate-800">
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0B0D13] border border-slate-300 dark:border-[#232733]">
             {ANALYSIS_WINDOWS.map((w) => {
               const active = sampleWindow === w;
               return (
@@ -228,7 +228,7 @@ export function LivePriceHero({
                   onClick={() => onSelectWindow(w)}
                   className={`px-2.5 py-1 text-xs font-mono tabular-nums rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-cyan-700 text-white dark:bg-cyan-500/20 dark:text-cyan-300 font-semibold'
+                      ? 'bg-amber-600 text-white dark:bg-[#F5B841]/20 dark:text-[#F5B841] font-semibold'
                       : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
                   }`}
                 >
@@ -250,8 +250,8 @@ export function LivePriceHero({
               <span
                 className={
                   dataQualityRatio >= 0.95
-                    ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                    : 'text-amber-700 dark:text-amber-300 font-semibold'
+                    ? 'text-emerald-700 dark:text-[#4ADE80] font-semibold'
+                    : 'text-amber-700 dark:text-[#F5B841] font-semibold'
                 }
               >
                 {ticks.length > 0 ? `${(dataQualityRatio * 100).toFixed(0)}%` : '—'}
@@ -280,10 +280,10 @@ export function LivePriceHero({
                     key={`${item.id}-${idx}`}
                     className={`w-6 h-6 flex items-center justify-center text-xs rounded transition-colors shrink-0 ${
                       isLatest
-                        ? 'bg-cyan-700 dark:bg-cyan-500 text-white dark:text-slate-950 font-bold ring-2 ring-cyan-500/40'
+                        ? 'bg-amber-600 dark:bg-[#FACC15] text-white dark:text-[#080A0F] font-bold ring-2 ring-amber-400/40'
                         : isEven
-                          ? 'bg-slate-100 dark:bg-[#080C16] text-emerald-800 dark:text-emerald-300 border border-slate-300 dark:border-slate-800 font-semibold'
-                          : 'bg-slate-100 dark:bg-[#080C16] text-slate-900 dark:text-slate-300 border border-slate-300 dark:border-slate-800'
+                          ? 'bg-slate-100 dark:bg-[#161922] text-emerald-800 dark:text-[#4ADE80] border border-slate-300 dark:border-[#232733] font-semibold'
+                          : 'bg-slate-100 dark:bg-[#161922] text-slate-900 dark:text-slate-300 border border-slate-300 dark:border-[#232733]'
                     }`}
                     title={`Digit ${d ?? '?'} (epoch ${item.epoch})`}
                   >
